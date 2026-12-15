@@ -18,6 +18,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Device from 'expo-device';
+import * as Location from 'expo-location';
 import { THEME } from '../constants/theme';
 import { StorageService } from '../services/storage';
 
@@ -46,6 +47,36 @@ export default function PresensiScreen({
 
   const cameraRef = useRef(null);
   const isPhysicalDevice = Platform.OS !== 'web' && Device.isDevice;
+
+  // Lokasi Outlet / GPS Presensi States
+  const [location, setLocation] = useState(null);
+  const [isFetchingLocation, setIsFetchingLocation] = useState(false);
+  const [locationError, setLocationError] = useState(null);
+
+  // Ambil koordinat lokasi foreground (expo-location)
+  const getLocation = async () => {
+    setLocationError(null);
+    setIsFetchingLocation(true);
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        const deniedMsg = 'Izin lokasi ditolak. Aktifkan izin lokasi untuk memverifikasi posisi outlet kasir.';
+        setLocationError(deniedMsg);
+        Alert.alert('Izin Lokasi Ditolak', deniedMsg);
+        return;
+      }
+
+      const currentLocation = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+      setLocation(currentLocation);
+    } catch (err) {
+      const errMsg = err?.message || 'Gagal mengambil koordinat GPS. Pastikan layanan lokasi aktif.';
+      setLocationError(errMsg);
+    } finally {
+      setIsFetchingLocation(false);
+    }
+  };
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -436,6 +467,65 @@ export default function PresensiScreen({
             </Text>
           </TouchableOpacity>
         </View>
+      </View>
+
+      {/* Lokasi Outlet / GPS Kasir */}
+      <View style={styles.locationCard}>
+        <View style={styles.locationHeader}>
+          <View style={styles.locationIconBox}>
+            <Ionicons name="location" size={20} color={THEME.colors.primary} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.locationTitle}>Lokasi Outlet / GPS Kasir</Text>
+            <Text style={styles.locationSubtitle}>
+              Verifikasi koordinat lokasi kasir saat bertugas
+            </Text>
+          </View>
+        </View>
+
+        <TouchableOpacity
+          style={[styles.locationButton, isFetchingLocation && styles.locationButtonDisabled]}
+          onPress={getLocation}
+          disabled={isFetchingLocation}
+          activeOpacity={0.8}
+        >
+          {isFetchingLocation ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Ionicons name="navigate" size={16} color="#FFFFFF" />
+          )}
+          <Text style={styles.locationButtonText}>
+            {isFetchingLocation ? 'Mengambil Lokasi...' : 'Ambil Lokasi Outlet'}
+          </Text>
+        </TouchableOpacity>
+
+        {locationError && (
+          <View style={styles.locationErrorBox}>
+            <Ionicons name="alert-circle" size={16} color={THEME.colors.danger} />
+            <Text style={styles.locationErrorText}>{locationError}</Text>
+          </View>
+        )}
+
+        {location && (
+          <View style={styles.locationResultBox}>
+            <View style={styles.locationCoordRow}>
+              <Text style={styles.locationCoordLabel}>Latitude</Text>
+              <Text style={styles.locationCoordValue}>{location.coords.latitude}</Text>
+            </View>
+            <View style={styles.locationCoordRow}>
+              <Text style={styles.locationCoordLabel}>Longitude</Text>
+              <Text style={styles.locationCoordValue}>{location.coords.longitude}</Text>
+            </View>
+            <View style={[styles.locationCoordRow, { borderBottomWidth: 0, paddingBottom: 0 }]}>
+              <Text style={styles.locationCoordLabel}>Akurasi</Text>
+              <Text style={styles.locationCoordValue}>
+                {location.coords.accuracy != null
+                  ? `${Math.round(location.coords.accuracy)} meter`
+                  : 'Tidak tersedia'}
+              </Text>
+            </View>
+          </View>
+        )}
       </View>
 
       {/* Attendance History */}
@@ -1658,5 +1748,102 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: THEME.colors.textMuted,
     marginTop: 2,
+  },
+
+  // LOKASI OUTLET / GPS KASIR STYLES
+  locationCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: THEME.colors.border,
+    ...THEME.shadows.sm,
+  },
+  locationHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 14,
+  },
+  locationIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: THEME.colors.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  locationTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: THEME.colors.text,
+  },
+  locationSubtitle: {
+    fontSize: 12,
+    color: THEME.colors.textMuted,
+    marginTop: 2,
+  },
+  locationButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: THEME.colors.primary,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  locationButtonDisabled: {
+    opacity: 0.7,
+  },
+  locationButtonText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  locationErrorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 12,
+    padding: 10,
+    borderRadius: 10,
+    backgroundColor: THEME.colors.dangerLight,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  locationErrorText: {
+    flex: 1,
+    fontSize: 12,
+    color: THEME.colors.danger,
+    fontWeight: '600',
+  },
+  locationResultBox: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: THEME.colors.border,
+    gap: 8,
+  },
+  locationCoordRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingBottom: 6,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  locationCoordLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: THEME.colors.textMuted,
+  },
+  locationCoordValue: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: THEME.colors.text,
+    fontVariant: ['tabular-nums'],
   },
 });
