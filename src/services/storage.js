@@ -11,6 +11,14 @@ const KEYS = {
   TRANSACTIONS: '@kasirku_transactions',
   STORE_INFO: '@kasirku_store_info',
   LOGIN_HISTORY: '@kasirku_login_history',
+  APP_PREFERENCES: '@kasirku_app_preferences',
+};
+
+const DEFAULT_PREFERENCES = {
+  soundEffects: true,
+  autoSyncOnResume: true,
+  compactReceipt: false,
+  lastActiveAt: null,
 };
 
 // Memory fallback in case storage has issues or is initializing
@@ -109,6 +117,7 @@ export const StorageService = {
   // Active Shift
   getActiveShift: async () => safeGet(KEYS.ACTIVE_SHIFT, null),
   setActiveShift: async (shift) => safeSet(KEYS.ACTIVE_SHIFT, shift),
+  saveActiveShift: async (shift) => safeSet(KEYS.ACTIVE_SHIFT, shift),
 
   // Shift History
   getShiftHistory: async () => safeGet(KEYS.SHIFT_HISTORY, []),
@@ -207,6 +216,15 @@ export const StorageService = {
     const updated = [entry, ...filtered];
     await safeSet(KEYS.LOGIN_HISTORY, updated);
     return updated;
+  },
+
+  // App Preferences (Non-sensitive persisted state)
+  getAppPreferences: async () => safeGet(KEYS.APP_PREFERENCES, DEFAULT_PREFERENCES),
+  saveAppPreferences: async (prefs) => {
+    const current = await safeGet(KEYS.APP_PREFERENCES, DEFAULT_PREFERENCES);
+    const merged = { ...DEFAULT_PREFERENCES, ...current, ...prefs };
+    await safeSet(KEYS.APP_PREFERENCES, merged);
+    return merged;
   },
 
   // Format IDR Helper

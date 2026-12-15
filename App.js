@@ -34,21 +34,31 @@ import SensorScreen from './src/screens/SensorScreen';
 // Components
 import Header from './src/components/Header';
 import ApiStateView from './src/components/ApiStateView';
+import { KasirProvider, useKasir } from './src/context/KasirContext';
 
-export default function App() {
+function KasirAppContent() {
+  const {
+    isHydrated,
+    authSession,
+    setAuthSession,
+    activeEmployee,
+    setActiveEmployee,
+    activeShift,
+    setActiveShift,
+    storeInfo,
+    setStoreInfo,
+    appState,
+  } = useKasir();
+
   const [isLoading, setIsLoading] = useState(true);
-  const [authSession, setAuthSession] = useState(null);
   const [activeTab, setActiveTab] = useState('KASIR'); // KASIR | MENU | SHIFT | PRESENSI | RIWAYAT | SENSOR
 
   // Central Application State
   const [products, setProducts] = useState([]);
   const [employees, setEmployees] = useState([]);
-  const [activeEmployee, setActiveEmployee] = useState(null);
-  const [activeShift, setActiveShift] = useState(null);
   const [shiftHistory, setShiftHistory] = useState([]);
   const [attendanceList, setAttendanceList] = useState([]);
   const [transactions, setTransactions] = useState([]);
-  const [storeInfo, setStoreInfo] = useState(null);
 
   // Global Profile Switcher Modal
   // History Login Users & Switch Account with Password Verification
@@ -333,7 +343,7 @@ export default function App() {
     setActiveShift(currentShift);
   };
 
-  if (isLoading) {
+  if (isLoading || !isHydrated) {
     return (
       <View style={styles.appContainer}>
         <View style={styles.responsiveWrapper}>
@@ -791,6 +801,14 @@ export default function App() {
         </SafeAreaView>
       </View>
     </View>
+  );
+}
+
+export default function App() {
+  return (
+    <KasirProvider>
+      <KasirAppContent />
+    </KasirProvider>
   );
 }
 
