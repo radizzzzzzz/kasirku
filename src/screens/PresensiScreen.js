@@ -13,9 +13,11 @@ import {
   Vibration,
   Platform,
   ActivityIndicator,
+  StatusBar,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as Device from 'expo-device';
 import { THEME } from '../constants/theme';
 import { StorageService } from '../services/storage';
 
@@ -36,12 +38,14 @@ export default function PresensiScreen({
   const [isCameraModalVisible, setIsCameraModalVisible] = useState(false);
   const [cameraFacing, setCameraFacing] = useState('front'); // 'front' (selfie) | 'back'
   const [isCameraReady, setIsCameraReady] = useState(false);
+  const [cameraError, setCameraError] = useState(null);
   const [pendingAttendanceType, setPendingAttendanceType] = useState('IN'); // 'IN' | 'OUT'
   const [capturedPhoto, setCapturedPhoto] = useState(null); // { uri, timestamp }
   const [isTakingPhoto, setIsTakingPhoto] = useState(false);
   const [previewDetailModal, setPreviewDetailModal] = useState(null); // Preview foto tersimpan
 
   const cameraRef = useRef(null);
+  const isPhysicalDevice = Platform.OS !== 'web' && Device.isDevice;
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -88,7 +92,7 @@ export default function PresensiScreen({
   );
 
   // 1. Tombol Presensi Masuk -> Buka Sensor Kamera Selfie
-  const handleStartClockIn = async () => {
+  const handleStartClockIn = () => {
     if (currentEmpRecord && currentEmpRecord.clockIn) {
       try {
         Vibration.vibrate([0, 100, 50, 100]);
@@ -97,40 +101,15 @@ export default function PresensiScreen({
       return;
     }
 
-    if (!permission?.granted && Platform.OS !== 'web') {
-      try {
-        const res = await requestPermission();
-        if (!res?.granted) {
-          Alert.alert(
-            'Izin Kamera Diperlukan',
-            'Silakan izinkan akses kamera agar aplikasi dapat mengambil foto selfie bukti kehadiran.',
-            [
-              { text: 'Batal', style: 'cancel' },
-              {
-                text: 'Buka Kamera',
-                onPress: () => {
-                  setPendingAttendanceType('IN');
-                  setCapturedPhoto(null);
-                  setIsCameraModalVisible(true);
-                },
-              },
-            ]
-          );
-          return;
-        }
-      } catch (err) {
-        console.warn('Request camera error:', err);
-      }
-    }
-
     setPendingAttendanceType('IN');
     setCapturedPhoto(null);
+    setCameraError(null);
     setIsCameraReady(false);
     setIsCameraModalVisible(true);
   };
 
   // 2. Tombol Presensi Pulang -> Buka Sensor Kamera Pulang
-  const handleStartClockOut = async () => {
+  const handleStartClockOut = () => {
     if (!currentEmpRecord || !currentEmpRecord.clockIn) {
       try {
         Vibration.vibrate([0, 100, 50, 100]);
@@ -146,16 +125,9 @@ export default function PresensiScreen({
       return;
     }
 
-    if (!permission?.granted && Platform.OS !== 'web') {
-      try {
-        await requestPermission();
-      } catch (err) {
-        console.warn('Request camera error:', err);
-      }
-    }
-
     setPendingAttendanceType('OUT');
     setCapturedPhoto(null);
+    setCameraError(null);
     setIsCameraReady(false);
     setIsCameraModalVisible(true);
   };
@@ -232,6 +204,12 @@ export default function PresensiScreen({
       uri: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500&auto=format&fit=crop&q=80',
       timestamp: timestampNow,
     });
+  };
+
+  // 4b. Ganti Kamera Depan / Belakang (State facing)
+  const toggleCameraFacing = () => {
+    setIsCameraReady(false);
+    setCameraFacing((current) => (current === 'back' ? 'front' : 'back'));
   };
 
   // 5. Konfirmasi & Simpan Presensi Bersama Foto & Keterangan Waktu
@@ -551,47 +529,57 @@ export default function PresensiScreen({
       <Modal
         visible={isCameraModalVisible}
         animationType="slide"
+        presentationStyle="fullScreen"
         transparent={false}
         onRequestClose={() => setIsCameraModalVisible(false)}
       >
-        <SafeAreaView style={styles.cameraSafeArea}>
-          {/* A. HEADER KAMERA (FIXED 54px) */}
-          <View style={styles.cameraHeader}>
-            <TouchableOpacity
-              style={styles.cameraCloseBtn}
-              onPress={() => setIsCameraModalVisible(false)}
-            >
-              <Ionicons name="close" size={24} color="#FFFFFF" />
-            </TouchableOpacity>
-            <View style={{ alignItems: 'center' }}>
-              <Text style={styles.cameraHeaderTitle}>
-                {pendingAttendanceType === 'IN' ? 'Foto Presensi Masuk' : 'Foto Presensi Pulang'}
-              </Text>
-              <Text style={styles.cameraHeaderSubtitle}>
-                {activeEmployee?.name} • Sensor Kamera Wajah
-              </Text>
-            </View>
-            <TouchableOpacity
-              style={styles.cameraFlipBtn}
-              onPress={() => {
-                setIsCameraReady(false);
-                setCameraFacing((prev) => (prev === 'front' ? 'back' : 'front'));
-              }}
-            >
-              <Ionicons name="camera-reverse" size={22} color="#FFFFFF" />
-            </TouchableOpacity>
-          </View>
-
-          {/* B. MAIN CAMERA VIEW AREA (FLEX: 1) */}
-          <View style={styles.cameraBody}>
-            {!permission?.granted && Platform.OS !== 'web' ? (
+        <View style={styles.cameraFullscreenContainer}>
+          {isPhysicalDevice && !permission ? (
+            /* KONDISI 1: PERMISSION MASIH DICEK (MODUL 5: !permission) */
+            <View style={styles.permissionSafeArea}>
+              <View style={styles.permissionTopBar}>
+                <TouchableOpacity
+                  style={styles.permissionCloseBtn}
+                  onPress={() => setIsCameraModalVisible(false)}
+                >
+                  <Ionicons name="close" size={22} color={THEME.colors.text} />
+                </TouchableOpacity>
+              </View>
               <View style={styles.permissionBox}>
-                <Ionicons name="camera-outline" size={54} color={THEME.colors.primary} />
+                <View style={styles.permissionIconBadge}>
+                  <ActivityIndicator size="large" color={THEME.colors.primary} />
+                </View>
+                <Text style={styles.permissionTitle}>Memeriksa permission kamera...</Text>
+                <Text style={styles.permissionDesc}>
+                  Mohon tunggu sebentar saat aplikasi memeriksa status izin kamera perangkat Anda.
+                </Text>
+              </View>
+            </View>
+          ) : isPhysicalDevice && !permission.granted ? (
+            /* KONDISI 2: PERMISSION BELUM DIIZINKAN (MODUL 5: !permission.granted) */
+            <View style={styles.permissionSafeArea}>
+              <View style={styles.permissionTopBar}>
+                <TouchableOpacity
+                  style={styles.permissionCloseBtn}
+                  onPress={() => setIsCameraModalVisible(false)}
+                >
+                  <Ionicons name="close" size={22} color={THEME.colors.text} />
+                </TouchableOpacity>
+              </View>
+              <View style={styles.permissionBox}>
+                <View style={styles.permissionIconBadge}>
+                  <Ionicons name="camera-outline" size={44} color={THEME.colors.primary} />
+                </View>
                 <Text style={styles.permissionTitle}>Izin Akses Kamera Diperlukan</Text>
                 <Text style={styles.permissionDesc}>
-                  Aplikasi KasirKu membutuhkan izin akses sensor kamera perangkat untuk memotret bukti selfie kehadiran kasir.
+                  KasirKu membutuhkan izin akses kamera perangkat untuk mengambil foto selfie bukti kehadiran karyawan.
                 </Text>
-                <TouchableOpacity style={styles.permissionBtn} onPress={requestPermission}>
+                <TouchableOpacity
+                  style={styles.permissionBtn}
+                  onPress={requestPermission}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="shield-checkmark-outline" size={18} color="#FFFFFF" />
                   <Text style={styles.permissionBtnText}>Izinkan Akses Kamera</Text>
                 </TouchableOpacity>
 
@@ -602,140 +590,183 @@ export default function PresensiScreen({
                   <Text style={styles.permissionFallbackText}>Gunakan Mode Foto Cepat</Text>
                 </TouchableOpacity>
               </View>
-            ) : !capturedPhoto ? (
-              <View style={styles.cameraViewport}>
-                {Platform.OS === 'web' ? (
-                  <View style={styles.webFallbackCamera}>
-                    <Ionicons name="videocam-outline" size={60} color="#94A3B8" />
-                    <Text style={styles.webFallbackTitle}>Preview Kamera Web</Text>
-                    <Text style={styles.webFallbackDesc}>
-                      Tekan tombol lingkaran putih di bawah untuk mengambil foto bukti presensi.
-                    </Text>
-                  </View>
-                ) : (
-                  <CameraView
-                    ref={cameraRef}
-                    style={StyleSheet.absoluteFillObject}
-                    facing={cameraFacing}
-                    mode="picture"
-                    onCameraReady={() => setIsCameraReady(true)}
-                  />
-                )}
-
-                {/* Bingkai Panduan Wajah (Face Guide) */}
-                <View style={styles.faceGuideOverlay} pointerEvents="none">
-                  <View style={styles.faceOvalFrame} />
-                  <Text style={styles.faceGuideText}>
-                    Posisikan wajah di dalam bingkai
-                  </Text>
-                </View>
-
-                {/* Watermark Tanggal & Waktu Live */}
-                <View style={styles.watermarkOverlay}>
-                  <View style={styles.watermarkRow}>
-                    <Ionicons name="time" size={14} color="#FBBF24" />
-                    <Text style={styles.watermarkText}>
-                      {todayStr}, {timeStr} WIB
-                    </Text>
-                  </View>
-                  <Text style={styles.watermarkEmp}>
-                    KasirKu POS • {activeEmployee?.name} ({activeEmployee?.role})
-                  </Text>
-                </View>
-              </View>
-            ) : (
-              /* PREVIEW HASIL FOTO YANG SUDAH DIAMBIL */
-              <View style={styles.previewContainer}>
-                <Image source={{ uri: capturedPhoto.uri }} style={styles.previewImage} />
-
-                {/* Watermark Keterangan Waktu Pengambilan Foto */}
-                <View style={styles.previewWatermarkCard}>
-                  <View style={styles.watermarkRow}>
-                    <Ionicons name="checkmark-circle" size={16} color="#10B981" />
-                    <Text style={styles.previewWatermarkTitle}>
-                      Foto Bukti {pendingAttendanceType === 'IN' ? 'Clock-In' : 'Clock-Out'} Terverifikasi
-                    </Text>
-                  </View>
-                  <Text style={styles.previewWatermarkTime}>
-                    🕒 Waktu Diambil: {capturedPhoto.timestamp}
-                  </Text>
-                  <Text style={styles.previewWatermarkEmp}>
-                    👤 Karyawan: {activeEmployee?.name} ({activeEmployee?.role})
-                  </Text>
-                </View>
-              </View>
-            )}
-          </View>
-
-          {/* C. DEDICATED BOTTOM BAR (FIXED 110px DI BAGIAN BAWAH LAYAR) */}
-          <View style={styles.cameraBottomBar}>
-            {!capturedPhoto ? (
-              <View style={styles.shutterRow}>
-                {/* Tombol Foto Cepat / Cadangan */}
+            </View>
+          ) : (
+            /* KONDISI 3: KAMERA & KONTROL PRESENSI (3-ZONA STABIL) */
+            <View style={styles.cameraModalContent}>
+              {/* A. HEADER KAMERA */}
+              <View style={styles.cameraHeader}>
                 <TouchableOpacity
-                  style={styles.sideBtn}
-                  onPress={handleQuickSimulationPhoto}
-                  activeOpacity={0.7}
+                  style={styles.cameraCloseBtn}
+                  onPress={() => setIsCameraModalVisible(false)}
                 >
-                  <Ionicons name="flash" size={20} color="#FBBF24" />
-                  <Text style={styles.sideBtnText}>Foto Cepat</Text>
+                  <Ionicons name="close" size={24} color="#FFFFFF" />
                 </TouchableOpacity>
-
-                {/* TOMBOL SHUTTER UTAMA (BESAR & KONTRAST TINGGI) */}
+                <View style={{ alignItems: 'center' }}>
+                  <Text style={styles.cameraHeaderTitle}>
+                    {pendingAttendanceType === 'IN' ? 'Foto Presensi Masuk' : 'Foto Presensi Pulang'}
+                  </Text>
+                  <Text style={styles.cameraHeaderSubtitle}>
+                    {activeEmployee?.name} • {cameraFacing === 'front' ? 'Kamera Depan' : 'Kamera Belakang'}
+                  </Text>
+                </View>
                 <TouchableOpacity
-                  style={styles.shutterMainBtn}
-                  onPress={handleTakePicture}
-                  disabled={isTakingPhoto}
-                  activeOpacity={0.7}
-                >
-                  {isTakingPhoto ? (
-                    <ActivityIndicator size="large" color={THEME.colors.primary} />
-                  ) : (
-                    <View style={styles.shutterInnerRing}>
-                      <Ionicons name="camera" size={32} color={THEME.colors.primary} />
-                    </View>
-                  )}
-                </TouchableOpacity>
-
-                {/* Tombol Balik Kamera Depan / Belakang */}
-                <TouchableOpacity
-                  style={styles.sideBtn}
-                  onPress={() => {
-                    setIsCameraReady(false);
-                    setCameraFacing((prev) => (prev === 'front' ? 'back' : 'front'));
-                  }}
-                  activeOpacity={0.7}
+                  style={styles.cameraFlipBtn}
+                  onPress={toggleCameraFacing}
                 >
                   <Ionicons name="camera-reverse" size={22} color="#FFFFFF" />
-                  <Text style={styles.sideBtnText}>
-                    {cameraFacing === 'front' ? 'Depan' : 'Belakang'}
-                  </Text>
                 </TouchableOpacity>
               </View>
-            ) : (
-              /* Action Buttons Setelah Foto Diambil */
-              <View style={styles.confirmRow}>
-                <TouchableOpacity
-                  style={styles.retakeBtn}
-                  onPress={() => setCapturedPhoto(null)}
-                  activeOpacity={0.7}
-                >
-                  <Ionicons name="refresh" size={18} color="#FFFFFF" />
-                  <Text style={styles.retakeBtnText}>Foto Ulang</Text>
-                </TouchableOpacity>
 
-                <TouchableOpacity
-                  style={styles.confirmBtn}
-                  onPress={handleConfirmAttendance}
-                  activeOpacity={0.7}
-                >
-                  <Ionicons name="checkmark-done" size={20} color="#FFFFFF" />
-                  <Text style={styles.confirmBtnText}>Simpan Presensi</Text>
-                </TouchableOpacity>
+              {/* B. AREA VIEWPORT KAMERA / PREVIEW FOTO (FLEX: 1) */}
+              <View style={styles.cameraMiddleViewport}>
+                {!capturedPhoto ? (
+                  <>
+                    {!isPhysicalDevice || cameraError ? (
+                      <View style={styles.webFallbackCamera}>
+                        <View style={styles.fallbackIconCircle}>
+                          <Ionicons name="videocam-outline" size={46} color={THEME.colors.primary} />
+                        </View>
+                        <Text style={styles.webFallbackTitle}>
+                          {Platform.OS === 'web'
+                            ? 'Preview Kamera Web'
+                            : cameraError
+                            ? 'Kamera Tidak Dapat Dimuat'
+                            : 'Mode Simulator / Emulator'}
+                        </Text>
+                        <Text style={styles.webFallbackDesc}>
+                          {cameraError
+                            ? cameraError
+                            : `Perangkat: ${Device.modelName || Platform.OS.toUpperCase()}. Tekan tombol shutter putih di bawah untuk mengambil foto bukti presensi.`}
+                        </Text>
+                      </View>
+                    ) : (
+                      <CameraView
+                        ref={cameraRef}
+                        style={styles.cameraPreview}
+                        facing={cameraFacing}
+                        mode="picture"
+                        onCameraReady={() => setIsCameraReady(true)}
+                        onMountError={(err) => setCameraError(err?.message || 'Kamera gagal dimuat')}
+                      />
+                    )}
+
+                    {/* Bingkai Panduan Wajah (Face Guide) */}
+                    <View style={styles.faceGuideOverlay} pointerEvents="none">
+                      <View style={styles.faceOvalFrame} />
+                      <Text style={styles.faceGuideText}>
+                        Posisikan wajah di dalam bingkai
+                      </Text>
+                    </View>
+
+                    {/* Watermark Tanggal & Waktu Live */}
+                    <View style={styles.watermarkOverlay} pointerEvents="none">
+                      <View style={styles.watermarkRow}>
+                        <Ionicons name="time" size={14} color="#FBBF24" />
+                        <Text style={styles.watermarkText}>
+                          {todayStr}, {timeStr} WIB
+                        </Text>
+                      </View>
+                      <Text style={styles.watermarkEmp}>
+                        KasirKu POS • {activeEmployee?.name} ({activeEmployee?.role})
+                      </Text>
+                    </View>
+                  </>
+                ) : (
+                  <View style={styles.previewContainer}>
+                    <Image
+                      source={{ uri: capturedPhoto.uri }}
+                      style={styles.cameraPreview}
+                      resizeMode="cover"
+                    />
+                    <View style={styles.previewWatermarkWrapper} pointerEvents="none">
+                      <View style={styles.previewWatermarkCard}>
+                        <View style={styles.watermarkRow}>
+                          <Ionicons name="checkmark-circle" size={16} color={THEME.colors.success} />
+                          <Text style={styles.previewWatermarkTitle}>
+                            Foto Bukti {pendingAttendanceType === 'IN' ? 'Clock-In' : 'Clock-Out'} Terverifikasi
+                          </Text>
+                        </View>
+                        <Text style={styles.previewWatermarkTime}>
+                          🕒 Waktu Diambil: {capturedPhoto.timestamp}
+                        </Text>
+                        <Text style={styles.previewWatermarkEmp}>
+                          👤 Karyawan: {activeEmployee?.name} ({activeEmployee?.role})
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+                )}
               </View>
-            )}
-          </View>
-        </SafeAreaView>
+
+              {/* C. BOTTOM BAR KONTROL (SHUTTER / KONFIRMASI) */}
+              <View style={styles.cameraBottomBar}>
+                {!capturedPhoto ? (
+                  <View style={styles.shutterRow}>
+                    {/* Tombol Foto Cepat / Cadangan */}
+                    <TouchableOpacity
+                      style={styles.sideBtn}
+                      onPress={handleQuickSimulationPhoto}
+                      activeOpacity={0.7}
+                    >
+                      <Ionicons name="flash" size={20} color="#FBBF24" />
+                      <Text style={styles.sideBtnText}>Foto Cepat</Text>
+                    </TouchableOpacity>
+
+                    {/* TOMBOL SHUTTER UTAMA */}
+                    <TouchableOpacity
+                      style={styles.shutterMainBtn}
+                      onPress={handleTakePicture}
+                      disabled={isTakingPhoto}
+                      activeOpacity={0.7}
+                    >
+                      {isTakingPhoto ? (
+                        <ActivityIndicator size="large" color={THEME.colors.primary} />
+                      ) : (
+                        <View style={styles.shutterInnerRing}>
+                          <Ionicons name="camera" size={30} color={THEME.colors.primary} />
+                        </View>
+                      )}
+                    </TouchableOpacity>
+
+                    {/* Tombol Balik Kamera Depan / Belakang */}
+                    <TouchableOpacity
+                      style={styles.sideBtn}
+                      onPress={toggleCameraFacing}
+                      activeOpacity={0.7}
+                    >
+                      <Ionicons name="camera-reverse" size={22} color="#FFFFFF" />
+                      <Text style={styles.sideBtnText}>
+                        {cameraFacing === 'front' ? 'Depan' : 'Belakang'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                ) : (
+                  /* Action Buttons Setelah Foto Diambil */
+                  <View style={styles.confirmRow}>
+                    <TouchableOpacity
+                      style={styles.retakeBtn}
+                      onPress={() => setCapturedPhoto(null)}
+                      activeOpacity={0.7}
+                    >
+                      <Ionicons name="refresh" size={18} color="#FFFFFF" />
+                      <Text style={styles.retakeBtnText}>Foto Ulang</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={styles.confirmBtn}
+                      onPress={handleConfirmAttendance}
+                      activeOpacity={0.7}
+                    >
+                      <Ionicons name="checkmark-done" size={20} color="#FFFFFF" />
+                      <Text style={styles.confirmBtnText}>Simpan Presensi</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+              </View>
+            </View>
+          )}
+        </View>
       </Modal>
 
       {/* MODAL 2: PREVIEW DETAIL FOTO PRESENSI LENGKAP */}
@@ -1149,20 +1180,26 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
 
-  // CAMERA SAFE AREA & MODAL STYLES
-  cameraSafeArea: {
+  // CAMERA MODAL STYLES (3-ZONA STABIL TANPA TERPOTONG)
+  cameraFullscreenContainer: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: '#0A0A0A',
+  },
+  cameraModalContent: {
+    flex: 1,
+    backgroundColor: '#0A0A0A',
+    paddingTop: Platform.OS === 'ios' ? 48 : (StatusBar.currentHeight || 24),
+    paddingBottom: Platform.OS === 'ios' ? 24 : 12,
   },
   cameraHeader: {
-    height: 54,
+    height: 56,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 16,
-    backgroundColor: '#0A0A0A',
+    backgroundColor: '#0F172A',
     borderBottomWidth: 1,
-    borderBottomColor: '#1E293B',
+    borderBottomColor: 'rgba(255, 255, 255, 0.12)',
   },
   cameraCloseBtn: {
     width: 38,
@@ -1179,75 +1216,89 @@ const styles = StyleSheet.create({
   },
   cameraHeaderSubtitle: {
     fontSize: 11,
-    color: '#94A3B8',
+    color: '#CBD5E1',
     marginTop: 1,
   },
   cameraFlipBtn: {
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    backgroundColor: THEME.colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
 
-  // CAMERA BODY (FLEX: 1)
-  cameraBody: {
-    flex: 1,
-    backgroundColor: '#000000',
-  },
-  cameraViewport: {
+  // CAMERA VIEWPORT AREA (FLEX: 1)
+  cameraMiddleViewport: {
     flex: 1,
     position: 'relative',
     backgroundColor: '#000000',
+    overflow: 'hidden',
+  },
+  cameraPreview: {
+    flex: 1,
   },
   webFallbackCamera: {
-    ...StyleSheet.absoluteFillObject,
+    flex: 1,
     backgroundColor: '#0F172A',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 24,
   },
+  fallbackIconCircle: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    backgroundColor: THEME.colors.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   webFallbackTitle: {
     fontSize: 16,
     fontWeight: '800',
     color: '#FFFFFF',
-    marginTop: 12,
+    marginTop: 14,
   },
   webFallbackDesc: {
     fontSize: 12,
     color: '#94A3B8',
     textAlign: 'center',
-    marginTop: 4,
+    marginTop: 6,
+    lineHeight: 18,
   },
   faceGuideOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 74,
     justifyContent: 'center',
     alignItems: 'center',
   },
   faceOvalFrame: {
-    width: 220,
-    height: 270,
-    borderRadius: 110,
-    borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.85)',
+    width: 200,
+    height: 250,
+    borderRadius: 100,
+    borderWidth: 2.5,
+    borderColor: 'rgba(255, 255, 255, 0.9)',
     borderStyle: 'dashed',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   faceGuideText: {
     fontSize: 11,
     fontWeight: '700',
     color: '#FFFFFF',
-    backgroundColor: 'rgba(0, 0, 0, 0.7)',
+    backgroundColor: 'rgba(15, 23, 42, 0.75)',
     paddingHorizontal: 12,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: 10,
+    overflow: 'hidden',
   },
   watermarkOverlay: {
     position: 'absolute',
-    bottom: 12,
-    left: 14,
-    right: 14,
+    bottom: 10,
+    left: 12,
+    right: 12,
     backgroundColor: 'rgba(15, 23, 42, 0.85)',
     padding: 10,
     borderRadius: 12,
@@ -1271,12 +1322,12 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
 
-  // CAMERA BOTTOM BAR (FIXED 110px AT BOTTOM)
+  // CAMERA BOTTOM BAR
   cameraBottomBar: {
-    height: 110,
-    backgroundColor: '#0A0A0A',
+    height: 104,
+    backgroundColor: '#0F172A',
     borderTopWidth: 1,
-    borderTopColor: '#1E293B',
+    borderTopColor: 'rgba(255, 255, 255, 0.12)',
     paddingHorizontal: 20,
     justifyContent: 'center',
   },
@@ -1323,18 +1374,16 @@ const styles = StyleSheet.create({
   // PREVIEW CONTAINER
   previewContainer: {
     flex: 1,
-    backgroundColor: '#000000',
     position: 'relative',
+    backgroundColor: '#000000',
   },
-  previewImage: {
-    flex: 1,
-    width: '100%',
+  previewWatermarkWrapper: {
+    position: 'absolute',
+    bottom: 12,
+    left: 12,
+    right: 12,
   },
   previewWatermarkCard: {
-    position: 'absolute',
-    bottom: 14,
-    left: 14,
-    right: 14,
     backgroundColor: 'rgba(15, 23, 42, 0.9)',
     borderRadius: 14,
     padding: 12,
@@ -1393,19 +1442,48 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
   },
 
-  // PERMISSION BOX
+  // PERMISSION BOX (KASIRKU THEME)
+  permissionSafeArea: {
+    flex: 1,
+    backgroundColor: THEME.colors.background,
+    paddingTop: Platform.OS === 'android' ? (StatusBar.currentHeight || 24) : 0,
+  },
+  permissionTopBar: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    alignItems: 'flex-start',
+  },
+  permissionCloseBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: THEME.colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...THEME.shadows.sm,
+  },
   permissionBox: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 30,
-    backgroundColor: '#FFFFFF',
+  },
+  permissionIconBadge: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    backgroundColor: THEME.colors.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
   },
   permissionTitle: {
     fontSize: 18,
     fontWeight: '800',
     color: THEME.colors.text,
-    marginTop: 16,
+    marginTop: 12,
     marginBottom: 8,
     textAlign: 'center',
   },
@@ -1413,15 +1491,19 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: THEME.colors.textMuted,
     textAlign: 'center',
-    lineHeight: 18,
-    marginBottom: 20,
+    lineHeight: 19,
+    marginBottom: 22,
   },
   permissionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     backgroundColor: THEME.colors.primary,
     paddingHorizontal: 24,
-    paddingVertical: 12,
+    paddingVertical: 13,
     borderRadius: 12,
     marginBottom: 12,
+    ...THEME.shadows.sm,
   },
   permissionBtnText: {
     fontSize: 13,
