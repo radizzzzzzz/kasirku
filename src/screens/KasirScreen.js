@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,7 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
+  FlatList,
   RefreshControl,
   Vibration,
   Alert,
@@ -43,7 +44,7 @@ export default function KasirScreen({
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Pull-to-refresh handler
-  const handleRefresh = async () => {
+  const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
     try {
       const fresh = await ApiClient.fetchProductsWithHandling();
@@ -55,7 +56,7 @@ export default function KasirScreen({
     } finally {
       setIsRefreshing(false);
     }
-  };
+  }, [onUpdateProducts]);
 
   // Cart operations
   // Ref untuk mendeteksi keranjang dan debounce goyangan (Sensor Accelerometer)
@@ -112,7 +113,7 @@ export default function KasirScreen({
     };
   }, []);
 
-  const handleAddToCart = (product) => {
+  const handleAddToCart = useCallback((product) => {
     // Sensor Getar: Haptic feedback lembut saat menambah barang
     try {
       Vibration.vibrate(30);
@@ -135,9 +136,9 @@ export default function KasirScreen({
       }
       return [...prev, { ...product, quantity: 1, notes: '' }];
     });
-  };
+  }, []);
 
-  const handleRemoveFromCart = (productId) => {
+  const handleRemoveFromCart = useCallback((productId) => {
     setCart((prev) => {
       const existing = prev.find((item) => item.id === productId);
       if (!existing) return prev;
@@ -148,7 +149,7 @@ export default function KasirScreen({
         item.id === productId ? { ...item, quantity: item.quantity - 1 } : item
       );
     });
-  };
+  }, []);
 
   const handleUpdateQuantity = (productId, newQty) => {
     if (newQty <= 0) {
@@ -178,17 +179,51 @@ export default function KasirScreen({
     ]);
   };
 
-  // Filtered Products
-  const filteredProducts = products.filter((prod) => {
-    const matchCat = selectedCategory === 'Semua' || prod.category === selectedCategory;
-    const matchSearch =
-      prod.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      prod.category.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchCat && matchSearch;
-  });
+  // Filtered Products & Cart Summary (Memoized)
+  const filteredProducts = useMemo(() => {
+    const query = searchQuery.toLowerCase();
+    return products.filter((prod) => {
+      const matchCat = selectedCategory === 'Semua' || prod.category === selectedCategory;
+      const matchSearch =
+        !query ||
+        prod.name.toLowerCase().includes(query) ||
+        prod.category.toLowerCase().includes(query);
+      return matchCat && matchSearch;
+    });
+  }, [products, selectedCategory, searchQuery]);
 
-  const cartTotalAmount = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  const cartTotalQty = cart.reduce((sum, item) => sum + item.quantity, 0);
+  // Lookup O(1) jumlah item di keranjang per produk
+  const cartQuantityMap = useMemo(() => {
+    const map = {};
+    for (let i = 0; i < cart.length; i++) {
+      map[cart[i].id] = cart[i].quantity;
+    }
+    return map;
+  }, [cart]);
+
+  const { cartTotalAmount, cartTotalQty } = useMemo(() => {
+    let totalAmount = 0;
+    let totalQty = 0;
+    for (let i = 0; i < cart.length; i++) {
+      totalAmount += cart[i].price * cart[i].quantity;
+      totalQty += cart[i].quantity;
+    }
+    return { cartTotalAmount: totalAmount, cartTotalQty: totalQty };
+  }, [cart]);
+
+  const renderProductItem = useCallback(
+    ({ item }) => (
+      <ProductCard
+        product={item}
+        cartQuantity={cartQuantityMap[item.id] || 0}
+        onAddToCart={handleAddToCart}
+        onRemoveFromCart={handleRemoveFromCart}
+      />
+    ),
+    [cartQuantityMap, handleAddToCart, handleRemoveFromCart]
+  );
+
+  const keyExtractor = useCallback((item) => item.id, []);
 
   // Complete Payment Flow
   const handleConfirmPayment = async (paymentData) => {
@@ -320,13 +355,20 @@ export default function KasirScreen({
           retryLabel="Muat Menu Bawaan"
         />
       ) : (
-        <ScrollView
+        <FlatList
+          data={filteredProducts}
+          keyExtractor={keyExtractor}
+          renderItem={renderProductItem}
           style={styles.productList}
           contentContainerStyle={[
             styles.productListContent,
             cart.length > 0 && { paddingBottom: 110 },
           ]}
           showsVerticalScrollIndicator={false}
+          initialNumToRender={10}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS !== 'web'}
           refreshControl={
             <RefreshControl
               refreshing={isRefreshing}
@@ -335,8 +377,7 @@ export default function KasirScreen({
               tintColor={THEME.colors.primary}
             />
           }
-        >
-          {filteredProducts.length === 0 ? (
+          ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Ionicons name="search" size={48} color={THEME.colors.textLight} />
               <Text style={styles.emptyTitle}>Menu Tidak Ditemukan</Text>
@@ -344,21 +385,8 @@ export default function KasirScreen({
                 Coba gunakan kata kunci lain atau pilih kategori berbeda.
               </Text>
             </View>
-          ) : (
-          filteredProducts.map((prod) => {
-            const inCart = cart.find((item) => item.id === prod.id);
-            return (
-              <ProductCard
-                key={prod.id}
-                product={prod}
-                cartQuantity={inCart ? inCart.quantity : 0}
-                onAddToCart={() => handleAddToCart(prod)}
-                onRemoveFromCart={() => handleRemoveFromCart(prod.id)}
-              />
-            );
-          })
-        )}
-      </ScrollView>
+          }
+        />
       )}
 
       {/* Floating Bottom Cart Bar */}

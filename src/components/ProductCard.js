@@ -1,10 +1,16 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { THEME } from '../constants/theme';
 import { StorageService } from '../services/storage';
 
-export default function ProductCard({
+const CATEGORY_ICONS = {
+  Makanan: 'restaurant-outline',
+  Minuman: 'cafe-outline',
+  Snack: 'fast-food-outline',
+};
+
+function ProductCard({
   product,
   cartQuantity = 0,
   onAddToCart,
@@ -12,19 +18,7 @@ export default function ProductCard({
   onPress,
 }) {
   const isOutOfStock = product.stock <= 0 || !product.isAvailable;
-
-  const getCategoryIcon = (category) => {
-    switch (category) {
-      case 'Makanan':
-        return 'restaurant-outline';
-      case 'Minuman':
-        return 'cafe-outline';
-      case 'Snack':
-        return 'fast-food-outline';
-      default:
-        return 'cube-outline';
-    }
-  };
+  const iconName = CATEGORY_ICONS[product.category] || 'cube-outline';
 
   return (
     <TouchableOpacity
@@ -35,7 +29,7 @@ export default function ProductCard({
       <View style={styles.cardHeader}>
         <View style={styles.iconContainer}>
           <Ionicons
-            name={getCategoryIcon(product.category)}
+            name={iconName}
             size={22}
             color={isOutOfStock ? THEME.colors.textLight : THEME.colors.primary}
           />
@@ -71,7 +65,7 @@ export default function ProductCard({
           <View style={styles.counterRow}>
             <TouchableOpacity
               style={styles.counterBtn}
-              onPress={onRemoveFromCart}
+              onPress={() => onRemoveFromCart?.(product.id)}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
               <Ionicons name="remove" size={16} color={THEME.colors.primary} />
@@ -84,7 +78,7 @@ export default function ProductCard({
                 styles.counterBtn,
                 cartQuantity >= product.stock && styles.counterBtnDisabled,
               ]}
-              onPress={onAddToCart}
+              onPress={() => onAddToCart?.(product)}
               disabled={cartQuantity >= product.stock}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
@@ -92,7 +86,7 @@ export default function ProductCard({
             </TouchableOpacity>
           </View>
         ) : (
-          <TouchableOpacity style={styles.addBtn} onPress={onAddToCart}>
+          <TouchableOpacity style={styles.addBtn} onPress={() => onAddToCart?.(product)}>
             <Ionicons name="add" size={16} color="#FFFFFF" />
             <Text style={styles.addBtnText}>Pilih</Text>
           </TouchableOpacity>
@@ -101,6 +95,8 @@ export default function ProductCard({
     </TouchableOpacity>
   );
 }
+
+export default memo(ProductCard);
 
 const styles = StyleSheet.create({
   card: {

@@ -183,7 +183,7 @@ export default function PresensiScreen({
     // Fallback untuk Web atau jika kamera ref belum siap
     if (Platform.OS === 'web' || !cameraRef.current) {
       setCapturedPhoto({
-        uri: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500&auto=format&fit=crop&q=80',
+        uri: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=320&auto=format&fit=crop&q=70',
         timestamp: timestampNow,
       });
       return;
@@ -192,7 +192,7 @@ export default function PresensiScreen({
     try {
       setIsTakingPhoto(true);
       const photo = await cameraRef.current.takePictureAsync({
-        quality: 0.7,
+        quality: 0.55,
       });
 
       if (photo && photo.uri) {
@@ -207,7 +207,7 @@ export default function PresensiScreen({
       console.warn('Gagal jepret kamera fisik:', err);
       // Fallback aman agar presensi tetap tersimpan dengan timestamp
       setCapturedPhoto({
-        uri: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500&auto=format&fit=crop&q=80',
+        uri: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=320&auto=format&fit=crop&q=70',
         timestamp: timestampNow,
       });
     } finally {

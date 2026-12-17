@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, memo } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   ScrollView,
+  FlatList,
   TextInput,
   Modal,
   Switch,
@@ -20,6 +21,97 @@ import { ApiClient } from '../services/api';
 import { networkService } from '../services/network';
 import { showAlert } from '../utils/alert';
 import ApiStateView from '../components/ApiStateView';
+
+const MenuItemCard = memo(function MenuItemCard({
+  prod,
+  onToggleStock,
+  onEdit,
+  onDelete,
+}) {
+  return (
+    <View style={styles.menuItemCard}>
+      <View style={styles.menuItemLeft}>
+        <View style={styles.menuItemHeader}>
+          <Text style={styles.menuItemCategory}>{prod.category}</Text>
+          <Text
+            style={[
+              styles.menuItemStockBadge,
+              prod.stock <= 5 ? styles.stockLow : styles.stockNormal,
+            ]}
+          >
+            Stok: {prod.stock}
+          </Text>
+        </View>
+
+        <Text style={styles.menuItemName}>{prod.name}</Text>
+        {prod.description ? (
+          <Text style={styles.menuItemDesc} numberOfLines={1}>
+            {prod.description}
+          </Text>
+        ) : null}
+
+        <View style={styles.priceRow}>
+          <Text style={styles.menuItemPrice}>
+            {StorageService.formatIDR(prod.price)}
+          </Text>
+          {prod.cost > 0 && (
+            <Text style={styles.menuItemCost}>
+              (Modal: {StorageService.formatIDR(prod.cost)})
+            </Text>
+          )}
+        </View>
+      </View>
+
+      <View style={styles.menuItemRight}>
+        <View style={styles.switchWrapper}>
+          <View
+            style={[
+              styles.statusBadge,
+              prod.isAvailable ? styles.statusBadgeAvailable : styles.statusBadgeHabis,
+            ]}
+          >
+            <Text
+              style={[
+                styles.switchLabel,
+                prod.isAvailable ? styles.switchLabelAvailable : styles.switchLabelHabis,
+              ]}
+            >
+              {prod.isAvailable ? 'Tersedia' : 'Habis'}
+            </Text>
+          </View>
+          <Switch
+            value={prod.isAvailable}
+            onValueChange={() => onToggleStock(prod)}
+            trackColor={{ false: '#CBD5E1', true: '#93C5FD' }}
+            thumbColor={prod.isAvailable ? THEME.colors.primary : '#F1F5F9'}
+            style={Platform.select({
+              web: { transform: [{ scale: 0.82 }], cursor: 'pointer', marginVertical: 2 },
+              ios: { transform: [{ scale: 0.78 }], marginVertical: 2 },
+              android: { transform: [{ scale: 0.88 }], marginVertical: 1 },
+              default: { marginVertical: 2 },
+            })}
+          />
+        </View>
+
+        <View style={styles.actionRow}>
+          <TouchableOpacity
+            style={styles.iconBtn}
+            onPress={() => onEdit(prod)}
+          >
+            <Ionicons name="create-outline" size={18} color={THEME.colors.primary} />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.iconBtn, styles.deleteBtn]}
+            onPress={() => onDelete(prod.id, prod.name)}
+          >
+            <Ionicons name="trash-outline" size={18} color={THEME.colors.danger} />
+          </TouchableOpacity>
+        </View>
+      </View>
+    </View>
+  );
+});
 
 export default function MenuScreen({ products = [], onUpdateProducts }) {
   // --- State Manajemen Siklus API (Sesuai Kurikulum Sprint 05) ---
@@ -136,7 +228,7 @@ export default function MenuScreen({ products = [], onUpdateProducts }) {
     setIsModalOpen(true);
   };
 
-  const openEditModal = (product) => {
+  const openEditModal = useCallback((product) => {
     setEditingProduct(product);
     setName(product.name);
     setCategory(product.category);
@@ -146,7 +238,7 @@ export default function MenuScreen({ products = [], onUpdateProducts }) {
     setDescription(product.description || '');
     setIsAvailable(product.isAvailable !== false);
     setIsModalOpen(true);
-  };
+  }, []);
 
   const handleSaveProduct = async () => {
     if (!name.trim()) {
@@ -199,51 +291,75 @@ export default function MenuScreen({ products = [], onUpdateProducts }) {
     resetForm();
   };
 
-  const handleDeleteProduct = (productId, productName) => {
-    showAlert(
-      'Hapus Menu',
-      `Yakin ingin menghapus "${productName}" dari daftar menu?`,
-      [
-        { text: 'Batal', style: 'cancel' },
-        {
-          text: 'Hapus',
-          style: 'destructive',
-          onPress: async () => {
-            const updated = products.filter((p) => p.id !== productId);
-            await StorageService.saveProducts(updated);
-            onUpdateProducts(updated);
-            if (updated.length === 0) {
-              setApiStatus('empty');
-            }
+  const handleDeleteProduct = useCallback(
+    (productId, productName) => {
+      showAlert(
+        'Hapus Menu',
+        `Yakin ingin menghapus "${productName}" dari daftar menu?`,
+        [
+          { text: 'Batal', style: 'cancel' },
+          {
+            text: 'Hapus',
+            style: 'destructive',
+            onPress: async () => {
+              const updated = products.filter((p) => p.id !== productId);
+              await StorageService.saveProducts(updated);
+              onUpdateProducts(updated);
+              if (updated.length === 0) {
+                setApiStatus('empty');
+              }
+            },
           },
-        },
-      ]
-    );
-  };
+        ]
+      );
+    },
+    [products, onUpdateProducts]
+  );
 
-  const handleToggleStock = async (product) => {
-    const nextAvailable = !product.isAvailable;
-    const updated = products.map((p) => {
-      if (p.id === product.id) {
-        return {
-          ...p,
-          isAvailable: nextAvailable,
-          stock: nextAvailable ? (p.stock > 0 ? p.stock : 20) : 0,
-        };
-      }
-      return p;
+  const handleToggleStock = useCallback(
+    async (product) => {
+      const nextAvailable = !product.isAvailable;
+      const updated = products.map((p) => {
+        if (p.id === product.id) {
+          return {
+            ...p,
+            isAvailable: nextAvailable,
+            stock: nextAvailable ? (p.stock > 0 ? p.stock : 20) : 0,
+          };
+        }
+        return p;
+      });
+      await StorageService.saveProducts(updated);
+      onUpdateProducts(updated);
+    },
+    [products, onUpdateProducts]
+  );
+
+  const filteredProducts = useMemo(() => {
+    const query = searchQuery.toLowerCase();
+    return (products || []).filter((p) => {
+      const matchCat = selectedCategory === 'Semua' || p.category === selectedCategory;
+      const matchSearch =
+        !query ||
+        p.name?.toLowerCase().includes(query) ||
+        p.category?.toLowerCase().includes(query);
+      return matchCat && matchSearch;
     });
-    await StorageService.saveProducts(updated);
-    onUpdateProducts(updated);
-  };
+  }, [products, selectedCategory, searchQuery]);
 
-  const filteredProducts = (products || []).filter((p) => {
-    const matchCat = selectedCategory === 'Semua' || p.category === selectedCategory;
-    const matchSearch =
-      p.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.category?.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchCat && matchSearch;
-  });
+  const renderMenuItem = useCallback(
+    ({ item }) => (
+      <MenuItemCard
+        prod={item}
+        onToggleStock={handleToggleStock}
+        onEdit={openEditModal}
+        onDelete={handleDeleteProduct}
+      />
+    ),
+    [handleToggleStock, openEditModal, handleDeleteProduct]
+  );
+
+  const keyExtractor = useCallback((item) => item.id, []);
 
   return (
     <View style={styles.container}>
@@ -325,11 +441,18 @@ export default function MenuScreen({ products = [], onUpdateProducts }) {
             </ScrollView>
           </View>
 
-          {/* Product List */}
-          <ScrollView
+          {/* Product List (Virtualized FlatList) */}
+          <FlatList
+            data={filteredProducts}
+            keyExtractor={keyExtractor}
+            renderItem={renderMenuItem}
             style={styles.list}
             contentContainerStyle={styles.listContent}
             showsVerticalScrollIndicator={false}
+            initialNumToRender={10}
+            maxToRenderPerBatch={10}
+            windowSize={5}
+            removeClippedSubviews={Platform.OS !== 'web'}
             refreshControl={
               <RefreshControl
                 refreshing={isRefreshing}
@@ -338,102 +461,19 @@ export default function MenuScreen({ products = [], onUpdateProducts }) {
                 tintColor={THEME.colors.primary}
               />
             }
-          >
-            <View style={styles.listHeaderRow}>
-              <Text style={styles.listTitle}>
-                Daftar Menu ({filteredProducts.length} Produk)
-              </Text>
+            ListHeaderComponent={
+              <View style={styles.listHeaderRow}>
+                <Text style={styles.listTitle}>
+                  Daftar Menu ({filteredProducts.length} Produk)
+                </Text>
 
-              <TouchableOpacity style={styles.addMenuBtn} onPress={openAddModal}>
-                <Ionicons name="add" size={18} color="#FFFFFF" />
-                <Text style={styles.addMenuBtnText}>Tambah Menu</Text>
-              </TouchableOpacity>
-            </View>
-
-            {filteredProducts.map((prod) => (
-              <View key={prod.id} style={styles.menuItemCard}>
-                <View style={styles.menuItemLeft}>
-                  <View style={styles.menuItemHeader}>
-                    <Text style={styles.menuItemCategory}>{prod.category}</Text>
-                    <Text
-                      style={[
-                        styles.menuItemStockBadge,
-                        prod.stock <= 5 ? styles.stockLow : styles.stockNormal,
-                      ]}
-                    >
-                      Stok: {prod.stock}
-                    </Text>
-                  </View>
-
-                  <Text style={styles.menuItemName}>{prod.name}</Text>
-                  {prod.description ? (
-                    <Text style={styles.menuItemDesc} numberOfLines={1}>
-                      {prod.description}
-                    </Text>
-                  ) : null}
-
-                  <View style={styles.priceRow}>
-                    <Text style={styles.menuItemPrice}>
-                      {StorageService.formatIDR(prod.price)}
-                    </Text>
-                    {prod.cost > 0 && (
-                      <Text style={styles.menuItemCost}>
-                        (Modal: {StorageService.formatIDR(prod.cost)})
-                      </Text>
-                    )}
-                  </View>
-                </View>
-
-                <View style={styles.menuItemRight}>
-                  <View style={styles.switchWrapper}>
-                    <View
-                      style={[
-                        styles.statusBadge,
-                        prod.isAvailable ? styles.statusBadgeAvailable : styles.statusBadgeHabis,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.switchLabel,
-                          prod.isAvailable ? styles.switchLabelAvailable : styles.switchLabelHabis,
-                        ]}
-                      >
-                        {prod.isAvailable ? 'Tersedia' : 'Habis'}
-                      </Text>
-                    </View>
-                    <Switch
-                      value={prod.isAvailable}
-                      onValueChange={() => handleToggleStock(prod)}
-                      trackColor={{ false: '#CBD5E1', true: '#93C5FD' }}
-                      thumbColor={prod.isAvailable ? THEME.colors.primary : '#F1F5F9'}
-                      style={Platform.select({
-                        web: { transform: [{ scale: 0.82 }], cursor: 'pointer', marginVertical: 2 },
-                        ios: { transform: [{ scale: 0.78 }], marginVertical: 2 },
-                        android: { transform: [{ scale: 0.88 }], marginVertical: 1 },
-                        default: { marginVertical: 2 },
-                      })}
-                    />
-                  </View>
-
-                  <View style={styles.actionRow}>
-                    <TouchableOpacity
-                      style={styles.iconBtn}
-                      onPress={() => openEditModal(prod)}
-                    >
-                      <Ionicons name="create-outline" size={18} color={THEME.colors.primary} />
-                    </TouchableOpacity>
-
-                    <TouchableOpacity
-                      style={[styles.iconBtn, styles.deleteBtn]}
-                      onPress={() => handleDeleteProduct(prod.id, prod.name)}
-                    >
-                      <Ionicons name="trash-outline" size={18} color={THEME.colors.danger} />
-                    </TouchableOpacity>
-                  </View>
-                </View>
+                <TouchableOpacity style={styles.addMenuBtn} onPress={openAddModal}>
+                  <Ionicons name="add" size={18} color="#FFFFFF" />
+                  <Text style={styles.addMenuBtnText}>Tambah Menu</Text>
+                </TouchableOpacity>
               </View>
-            ))}
-          </ScrollView>
+            }
+          />
         </>
       )}
 

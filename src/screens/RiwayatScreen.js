@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useCallback, memo } from 'react';
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
-  ScrollView,
+  FlatList,
   RefreshControl,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { THEME } from '../constants/theme';
@@ -13,12 +14,71 @@ import { StorageService } from '../services/storage';
 import ReceiptModal from '../components/ReceiptModal';
 import ApiStateView from '../components/ApiStateView';
 
+const TransactionCard = memo(function TransactionCard({ tx, onSelect }) {
+  const itemsSummary = useMemo(
+    () => (tx.items || []).map((i) => `${i.quantity}x ${i.name}`).join(', '),
+    [tx.items]
+  );
+
+  return (
+    <TouchableOpacity
+      style={styles.txCard}
+      onPress={() => onSelect(tx)}
+      activeOpacity={0.7}
+    >
+      <View style={styles.txCardTop}>
+        <View style={styles.txIdRow}>
+          <Text style={styles.txId}>{tx.id}</Text>
+          <View
+            style={[
+              styles.methodBadge,
+              tx.paymentMethod === 'TUNAI'
+                ? styles.methodBadgeCash
+                : styles.methodBadgeQris,
+            ]}
+          >
+            <Text
+              style={[
+                styles.methodBadgeText,
+                tx.paymentMethod === 'TUNAI'
+                  ? styles.methodBadgeTextCash
+                  : styles.methodBadgeTextQris,
+              ]}
+            >
+              {tx.paymentMethod}
+            </Text>
+          </View>
+        </View>
+        <Text style={styles.txTotal}>{StorageService.formatIDR(tx.grandTotal)}</Text>
+      </View>
+
+      <Text style={styles.txItemsSummary} numberOfLines={1}>
+        {itemsSummary}
+      </Text>
+
+      <View style={styles.txCardBottom}>
+        <View style={styles.txMetaLeft}>
+          <Ionicons name="time-outline" size={13} color={THEME.colors.textLight} />
+          <Text style={styles.txTime}>
+            {tx.date} • {tx.time}
+          </Text>
+        </View>
+
+        <View style={styles.txCashierBadge}>
+          <Ionicons name="person-outline" size={12} color={THEME.colors.textMuted} />
+          <Text style={styles.txCashierName}>{tx.cashierName}</Text>
+        </View>
+      </View>
+    </TouchableOpacity>
+  );
+});
+
 export default function RiwayatScreen({ transactions = [], storeInfo, isOnline = true }) {
   const [selectedFilter, setSelectedFilter] = useState('SEMUA'); // 'SEMUA' | 'TUNAI' | 'QRIS'
   const [selectedTransaction, setSelectedTransaction] = useState(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  const handleRefresh = async () => {
+  const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
     try {
       await StorageService.getTransactions();
@@ -27,21 +87,34 @@ export default function RiwayatScreen({ transactions = [], storeInfo, isOnline =
     } finally {
       setIsRefreshing(false);
     }
-  };
+  }, []);
 
-  // Financial summary
-  const totalOmset = transactions.reduce((sum, tx) => sum + (tx.grandTotal || 0), 0);
-  const totalCash = transactions
-    .filter((tx) => tx.paymentMethod === 'TUNAI')
-    .reduce((sum, tx) => sum + (tx.grandTotal || 0), 0);
-  const totalQris = transactions
-    .filter((tx) => tx.paymentMethod === 'QRIS')
-    .reduce((sum, tx) => sum + (tx.grandTotal || 0), 0);
+  // Single-pass financial summary calculation (Memoized)
+  const { totalOmset, totalCash, totalQris } = useMemo(() => {
+    let omset = 0;
+    let cash = 0;
+    let qris = 0;
+    for (let i = 0; i < transactions.length; i++) {
+      const tx = transactions[i];
+      const total = tx.grandTotal || 0;
+      omset += total;
+      if (tx.paymentMethod === 'TUNAI') cash += total;
+      else if (tx.paymentMethod === 'QRIS') qris += total;
+    }
+    return { totalOmset: omset, totalCash: cash, totalQris: qris };
+  }, [transactions]);
 
-  const filteredTransactions = transactions.filter((tx) => {
-    if (selectedFilter === 'SEMUA') return true;
-    return tx.paymentMethod === selectedFilter;
-  });
+  const filteredTransactions = useMemo(() => {
+    if (selectedFilter === 'SEMUA') return transactions;
+    return transactions.filter((tx) => tx.paymentMethod === selectedFilter);
+  }, [transactions, selectedFilter]);
+
+  const renderTransactionItem = useCallback(
+    ({ item }) => <TransactionCard tx={item} onSelect={setSelectedTransaction} />,
+    []
+  );
+
+  const keyExtractor = useCallback((item) => item.id, []);
 
   return (
     <View style={styles.container}>
@@ -95,90 +168,46 @@ export default function RiwayatScreen({ transactions = [], storeInfo, isOnline =
         ))}
       </View>
 
-      {/* Transactions List */}
-      <ScrollView
-        style={styles.txList}
-        contentContainerStyle={styles.txListContent}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefreshing}
-            onRefresh={handleRefresh}
-            colors={[THEME.colors.primary]}
-            tintColor={THEME.colors.primary}
-          />
-        }
-      >
-        {transactions.length === 0 ? (
+      {/* Transactions List (Virtualized FlatList) */}
+      {transactions.length === 0 ? (
+        <View style={[styles.txList, styles.txListContent]}>
           <ApiStateView
             type="empty"
             title="Belum Ada Transaksi"
             message="Transaksi yang diproses di kasir akan otomatis tercatat rapi di sini."
           />
-        ) : filteredTransactions.length === 0 ? (
-          <View style={styles.emptyContainer}>
-            <Ionicons name="search" size={48} color={THEME.colors.textLight} />
-            <Text style={styles.emptyTitle}>Tidak Ditemukan</Text>
-            <Text style={styles.emptySubtitle}>
-              Tidak ada transaksi dengan metode pembayaran {selectedFilter}.
-            </Text>
-          </View>
-        ) : (
-          filteredTransactions.map((tx) => (
-            <TouchableOpacity
-              key={tx.id}
-              style={styles.txCard}
-              onPress={() => setSelectedTransaction(tx)}
-              activeOpacity={0.7}
-            >
-              <View style={styles.txCardTop}>
-                <View style={styles.txIdRow}>
-                  <Text style={styles.txId}>{tx.id}</Text>
-                  <View
-                    style={[
-                      styles.methodBadge,
-                      tx.paymentMethod === 'TUNAI'
-                        ? styles.methodBadgeCash
-                        : styles.methodBadgeQris,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.methodBadgeText,
-                        tx.paymentMethod === 'TUNAI'
-                          ? styles.methodBadgeTextCash
-                          : styles.methodBadgeTextQris,
-                      ]}
-                    >
-                      {tx.paymentMethod}
-                    </Text>
-                  </View>
-                </View>
-                <Text style={styles.txTotal}>{StorageService.formatIDR(tx.grandTotal)}</Text>
-              </View>
-
-              {/* Items summary */}
-              <Text style={styles.txItemsSummary} numberOfLines={1}>
-                {(tx.items || []).map((i) => `${i.quantity}x ${i.name}`).join(', ')}
+        </View>
+      ) : (
+        <FlatList
+          data={filteredTransactions}
+          keyExtractor={keyExtractor}
+          renderItem={renderTransactionItem}
+          style={styles.txList}
+          contentContainerStyle={styles.txListContent}
+          showsVerticalScrollIndicator={false}
+          initialNumToRender={12}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS !== 'web'}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={handleRefresh}
+              colors={[THEME.colors.primary]}
+              tintColor={THEME.colors.primary}
+            />
+          }
+          ListEmptyComponent={
+            <View style={styles.emptyContainer}>
+              <Ionicons name="search" size={48} color={THEME.colors.textLight} />
+              <Text style={styles.emptyTitle}>Tidak Ditemukan</Text>
+              <Text style={styles.emptySubtitle}>
+                Tidak ada transaksi dengan metode pembayaran {selectedFilter}.
               </Text>
-
-              <View style={styles.txCardBottom}>
-                <View style={styles.txMetaLeft}>
-                  <Ionicons name="time-outline" size={13} color={THEME.colors.textLight} />
-                  <Text style={styles.txTime}>
-                    {tx.date} • {tx.time}
-                  </Text>
-                </View>
-
-                <View style={styles.txCashierBadge}>
-                  <Ionicons name="person-outline" size={12} color={THEME.colors.textMuted} />
-                  <Text style={styles.txCashierName}>{tx.cashierName}</Text>
-                </View>
-              </View>
-            </TouchableOpacity>
-          ))
-        )}
-      </ScrollView>
+            </View>
+          }
+        />
+      )}
 
       {/* Digital Receipt Modal (when tapping transaction) */}
       <ReceiptModal

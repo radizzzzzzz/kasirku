@@ -71,6 +71,10 @@ export default function SensorScreen() {
 
     return () => {
       isMounted = false;
+      if (shakeBannerTimeout.current) {
+        clearTimeout(shakeBannerTimeout.current);
+        shakeBannerTimeout.current = null;
+      }
       unsubscribeAll();
     };
   }, []);
