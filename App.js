@@ -13,6 +13,7 @@ import {
   TextInput,
   ScrollView,
   Vibration,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { THEME } from './src/constants/theme';
@@ -34,9 +35,12 @@ import SensorScreen from './src/screens/SensorScreen';
 // Components
 import Header from './src/components/Header';
 import ApiStateView from './src/components/ApiStateView';
+import ErrorBoundary from './src/components/ErrorBoundary';
 import { KasirProvider, useKasir } from './src/context/KasirContext';
 
 function KasirAppContent() {
+  const { width: windowWidth } = useWindowDimensions();
+  const isTabletOrWide = windowWidth >= 768;
   const {
     isHydrated,
     authSession,
@@ -806,9 +810,11 @@ function KasirAppContent() {
 
 export default function App() {
   return (
-    <KasirProvider>
-      <KasirAppContent />
-    </KasirProvider>
+    <ErrorBoundary>
+      <KasirProvider>
+        <KasirAppContent />
+      </KasirProvider>
+    </ErrorBoundary>
   );
 }
 
@@ -822,7 +828,7 @@ const styles = StyleSheet.create({
   responsiveWrapper: {
     flex: 1,
     width: '100%',
-    maxWidth: Platform.OS === 'web' ? 480 : '100%',
+    maxWidth: Platform.OS === 'web' ? 540 : '100%',
     backgroundColor: '#FFFFFF',
     overflow: 'hidden',
     ...(Platform.OS === 'web'

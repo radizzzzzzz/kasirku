@@ -15,9 +15,10 @@ import { generateJWT, verifyJWT, decodeJWT } from './jwt';
 import { StorageService } from './storage';
 import { SecureStorage, SECURE_KEYS } from './secureStorage';
 import { networkService } from './network';
+import { ENV } from '../config/env';
 
-// Base URL API KasirKu
-export const API_BASE_URL = 'https://api.kasirku.id';
+// Base URL API KasirKu (diambil terpusat dari src/config/env.js)
+export const API_BASE_URL = ENV.apiBaseUrl;
 
 // Skenario Simulasi API untuk keperluan Pengujian & Demo Dosen (Sprint 05)
 export const API_SCENARIOS = {
@@ -48,7 +49,9 @@ export const ApiEventLogs = {
     this.logs.unshift(entry);
     if (this.logs.length > 50) this.logs.pop();
 
-    console.log(`[${stepNumber}] ${action} ${details ? '-> ' + details : ''}`);
+    if (ENV.enableVerboseLogs) {
+      console.log(`[${stepNumber}] ${action} ${details ? '-> ' + details : ''}`);
+    }
     this.listeners.forEach((fn) => fn(this.logs));
   },
   subscribe(fn) {
@@ -399,7 +402,7 @@ export const ApiClient = {
     }
 
     const { access_token, user, expires_at } = res.data;
-    ApiEventLogs.add('3', `Response: { access_token: "${access_token.substring(0, 24)}..." }`);
+    ApiEventLogs.add('3', 'Login response diterima (200 OK)');
 
     await SecureStorage.setItem(SECURE_KEYS.ACCESS_TOKEN, access_token);
     const session = {

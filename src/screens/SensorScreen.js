@@ -443,7 +443,7 @@ export default function SensorScreen() {
                 <Text style={[styles.axisTagText, { color: '#7E22CE' }]}>Sumbu Z</Text>
               </View>
               <Text style={styles.axisDirectionLabel}>
-                {accData.z > 0.5 ? 'Layar Hadap Atas ☀️' : accData.z < -0.5 ? 'Layar Hadap Bawah 🌙' : 'Miring'}
+                {accData.z > 0.5 ? 'Layar Hadap Bawah' : accData.z < -0.5 ? 'Layar Hadap Atas ' : 'Miring'}
               </Text>
               <Text style={styles.axisValue}>{accData.z.toFixed(2)} G</Text>
             </View>
