@@ -177,20 +177,6 @@ Fitur error handling, loading, timeout, dan offline diterapkan secara langsung p
 - **Empty State Alami**: Jika belum ada menu di database lokal, aplikasi otomatis menampilkan ilustrasi kotak kosong (*"Belum ada data"*) dan tombol *"Muat Menu Bawaan"*.
 - **Timeout Otomatis**: Jika request melebihi batas waktu 4 detik, request dibatalkan (*Abort*) dan memicu tampilan *"Waktu permintaan habis"*.
 
----
-
-## 🎯 Panduan Menjawab Pertanyaan Dosen Saat Demo
-
-| No | Pertanyaan Demo | Jawaban Tepat Sesuai Arsitektur |
-|---|---|---|
-| **1** | **Bagaimana aplikasi menangani status response API?** | Aplikasi memeriksa properti `response.ok` dan kode status HTTP. Jika status berada di luar rentang 2xx (seperti 4xx atau 5xx), aplikasi melempar error terstruktur (`ApiError`) dan menampilkan UI error ramah pengguna beserta tombol Coba Lagi tanpa menyebabkan crash. |
-| **2** | **Apa yang terjadi jika server sedang down (HTTP 500)?** | Ditangkap oleh blok `catch`, status diubah menjadi `error`, dan komponen `ApiStateView` menampilkan icon gangguan server dengan pesan spesifik 500 serta tombol Coba Lagi. Data lama atau rusak tidak ditampilkan ke layar. |
-| **3** | **Bagaimana aplikasi menangani kondisi offline?** | Layanan `NetworkService` memantau konektivitas internet. Jika tidak ada koneksi, request langsung memicu tampilan offline dengan icon Wi-Fi silang dan banner offline global. Tombol "Coba Lagi" akan mencoba menghubungkan kembali perangkat ke internet. |
-| **4** | **Bagaimana cara kerja Timeout Handling?** | Request dibungkus dengan batas waktu (misal 4 detik). Jika server tidak membalas dalam batas waktu tersebut, request dibatalkan (*abort*) dan memicu state Timeout dengan icon jam waktu *"Waktu permintaan habis. Server tidak merespons"*. |
-| **5** | **Bagaimana cara mendemokan kondisi offline & error langsung?** | **Uji Offline**: Matikan Wi-Fi atau aktifkan *Airplane Mode* pada HP / browser -> Buka tab **Menu** -> Aplikasi otomatis menampilkan layar Offline dengan tombol *"Coba Lagi"* dan banner merah atas. Nyalakan Wi-Fi kembali lalu klik *"Coba Lagi"* -> data langsung pulih (**Success State**)! |
-
----
-
 ## 🚀 Cara Menjalankan di Expo Go (HP Smartphone)
 
 1. **Pastikan HP dan Laptop terhubung ke jaringan Wi-Fi yang sama** (atau hotspot HP).

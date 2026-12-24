@@ -31,6 +31,7 @@ export function KasirProvider({ children }) {
   // Global Operational & Session States
   const [isHydrated, setIsHydrated] = useState(false);
   const [authSession, setAuthSession] = useState(null);
+  const [sessionExpiredNotice, setSessionExpiredNotice] = useState(false);
   const [activeEmployee, setActiveEmployeeState] = useState(null);
   const [activeShift, setActiveShiftState] = useState(null);
   const [storeInfo, setStoreInfoState] = useState(null);
@@ -72,19 +73,22 @@ export function KasirProvider({ children }) {
       await StorageService.init();
       await AuthService.init();
 
-      const [activeEmp, shift, store, prefs, session] = await Promise.all([
+      const [activeEmp, shift, store, prefs, sessionResult] = await Promise.all([
         StorageService.getActiveEmployee(),
         StorageService.getActiveShift(),
         StorageService.getStoreInfo(),
         StorageService.getAppPreferences(),
-        AuthService.getSession(), // Data sensitif diambil dari SecureStore
+        AuthService.getValidSession(), // Validasi sesi 12 jam dari SecureStore
       ]);
 
       setActiveEmployeeState(activeEmp || null);
       setActiveShiftState(shift || null);
       setStoreInfoState(store || null);
       if (prefs) setAppPreferences(prefs);
-      setAuthSession(session || null);
+      setAuthSession(sessionResult?.session || null);
+      if (sessionResult?.expired) {
+        setSessionExpiredNotice(true);
+      }
     } catch (err) {
       console.warn('[KasirContext] Gagal melakukan rehydration state:', err);
     } finally {
@@ -157,8 +161,15 @@ export function KasirProvider({ children }) {
         nextAppState === 'active' &&
         (prevState === 'background' || prevState === 'inactive')
       ) {
-        // Aplikasi kembali aktif (Foreground): sinkronkan ulang state shift & outlet bila diaktifkan
+        // Aplikasi kembali aktif (Foreground): cek masa berlaku sesi 12 jam & sinkronkan ulang state
         try {
+          const sessionResult = await AuthService.getValidSession();
+          if (sessionResult?.expired) {
+            setAuthSession(null);
+            setSessionExpiredNotice(true);
+            ApiEventLogs.add('LIFE', 'Session Expired', 'Sesi melebihi 12 jam -> auto logout');
+          }
+
           if (appPreferencesRef.current?.autoSyncOnResume) {
             const [freshShift, freshEmp, freshStore] = await Promise.all([
               StorageService.getActiveShift(),
@@ -184,10 +195,17 @@ export function KasirProvider({ children }) {
     };
   }, []);
 
+  const clearSessionExpiredNotice = useCallback(() => {
+    setSessionExpiredNotice(false);
+  }, []);
+
   const value = {
     isHydrated,
     authSession,
     setAuthSession,
+    sessionExpiredNotice,
+    setSessionExpiredNotice,
+    clearSessionExpiredNotice,
     activeEmployee,
     setActiveEmployee,
     activeShift,

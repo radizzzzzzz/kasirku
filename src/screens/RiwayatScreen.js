@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, memo } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, memo } from 'react';
 import {
   View,
   Text,
@@ -7,6 +7,7 @@ import {
   FlatList,
   RefreshControl,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { THEME } from '../constants/theme';
@@ -73,10 +74,30 @@ const TransactionCard = memo(function TransactionCard({ tx, onSelect }) {
   );
 });
 
-export default function RiwayatScreen({ transactions = [], storeInfo, isOnline = true }) {
+export default function RiwayatScreen({
+  transactions = [],
+  storeInfo,
+  isOnline = true,
+  highlightedTransactionId = null,
+  onClearHighlight,
+}) {
+  const { width: windowWidth } = useWindowDimensions();
+  const numColumns = windowWidth >= 1100 ? 2 : 1;
+
   const [selectedFilter, setSelectedFilter] = useState('SEMUA'); // 'SEMUA' | 'TUNAI' | 'QRIS'
   const [selectedTransaction, setSelectedTransaction] = useState(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+
+  // Jika dibuka dari notifikasi pesanan selesai, buka struk transaksi tersebut
+  useEffect(() => {
+    if (!highlightedTransactionId || transactions.length === 0) return;
+    const found = transactions.find((t) => t.id === highlightedTransactionId);
+    if (found) {
+      setSelectedFilter('SEMUA');
+      setSelectedTransaction(found);
+      if (onClearHighlight) onClearHighlight();
+    }
+  }, [highlightedTransactionId, transactions, onClearHighlight]);
 
   const handleRefresh = useCallback(async () => {
     setIsRefreshing(true);
@@ -110,8 +131,12 @@ export default function RiwayatScreen({ transactions = [], storeInfo, isOnline =
   }, [transactions, selectedFilter]);
 
   const renderTransactionItem = useCallback(
-    ({ item }) => <TransactionCard tx={item} onSelect={setSelectedTransaction} />,
-    []
+    ({ item }) => (
+      <View style={numColumns > 1 ? styles.gridItemWrapper : undefined}>
+        <TransactionCard tx={item} onSelect={setSelectedTransaction} />
+      </View>
+    ),
+    [numColumns]
   );
 
   const keyExtractor = useCallback((item) => item.id, []);
@@ -179,6 +204,9 @@ export default function RiwayatScreen({ transactions = [], storeInfo, isOnline =
         </View>
       ) : (
         <FlatList
+          key={`riwayat-cols-${numColumns}`}
+          numColumns={numColumns}
+          columnWrapperStyle={numColumns > 1 ? styles.gridRow : undefined}
           data={filteredTransactions}
           keyExtractor={keyExtractor}
           renderItem={renderTransactionItem}
@@ -426,5 +454,11 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     color: THEME.colors.textMuted,
+  },
+  gridRow: {
+    gap: 10,
+  },
+  gridItemWrapper: {
+    flex: 1,
   },
 });

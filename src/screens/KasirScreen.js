@@ -11,6 +11,7 @@ import {
   Vibration,
   Alert,
   Platform,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Accelerometer } from 'expo-sensors';
@@ -34,6 +35,9 @@ export default function KasirScreen({
   onTransactionComplete,
   isOnline = true,
 }) {
+  const { width: windowWidth } = useWindowDimensions();
+  const numColumns = windowWidth >= 1100 ? 3 : windowWidth >= 700 ? 2 : 1;
+
   const [selectedCategory, setSelectedCategory] = useState('Semua');
   const [searchQuery, setSearchQuery] = useState('');
   const [cart, setCart] = useState([]);
@@ -213,14 +217,16 @@ export default function KasirScreen({
 
   const renderProductItem = useCallback(
     ({ item }) => (
-      <ProductCard
-        product={item}
-        cartQuantity={cartQuantityMap[item.id] || 0}
-        onAddToCart={handleAddToCart}
-        onRemoveFromCart={handleRemoveFromCart}
-      />
+      <View style={numColumns > 1 ? styles.gridItemWrapper : undefined}>
+        <ProductCard
+          product={item}
+          cartQuantity={cartQuantityMap[item.id] || 0}
+          onAddToCart={handleAddToCart}
+          onRemoveFromCart={handleRemoveFromCart}
+        />
+      </View>
     ),
-    [cartQuantityMap, handleAddToCart, handleRemoveFromCart]
+    [numColumns, cartQuantityMap, handleAddToCart, handleRemoveFromCart]
   );
 
   const keyExtractor = useCallback((item) => item.id, []);
@@ -356,6 +362,9 @@ export default function KasirScreen({
         />
       ) : (
         <FlatList
+          key={`kasir-cols-${numColumns}`}
+          numColumns={numColumns}
+          columnWrapperStyle={numColumns > 1 ? styles.gridRow : undefined}
           data={filteredProducts}
           keyExtractor={keyExtractor}
           renderItem={renderProductItem}
@@ -623,5 +632,11 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '800',
+  },
+  gridRow: {
+    gap: 10,
+  },
+  gridItemWrapper: {
+    flex: 1,
   },
 });

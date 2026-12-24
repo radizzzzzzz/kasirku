@@ -2,7 +2,148 @@ import * as SecureStore from 'expo-secure-store';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 import { generateJWT, verifyJWT } from './jwt';
+
+// Masa aktif sesi login: 12 jam
+// export const SESSION_DURATION_SECONDS = 12 * 60 * 60;
+// export const SESSION_DURATION_MS = SESSION_DURATION_SECONDS * 1000;
+
+export const SESSION_DURATION_SECONDS = 20;
+export const SESSION_DURATION_MS = SESSION_DURATION_SECONDS * 1000;
 
 // Keys used in Secure Storage
 export const SECURE_KEYS = {
@@ -173,6 +314,43 @@ export const AuthService = {
     return await SecureStorage.getItem(SECURE_KEYS.AUTH_SESSION, null);
   },
 
+  // Validasi apakah sesi masih aktif (belum expired & belum melewati 12 jam)
+  isSessionValid: (session) => {
+    if (!session?.token || !session?.user) return false;
+
+    const now = Date.now();
+    const expiresAt = Date.parse(session.expires_at || '');
+    if (!Number.isFinite(expiresAt) || now >= expiresAt) {
+      return false;
+    }
+
+    if (session.loggedInAt) {
+      const loggedInAt = Date.parse(session.loggedInAt);
+      if (Number.isFinite(loggedInAt) && now - loggedInAt >= SESSION_DURATION_MS) {
+        return false;
+      }
+    }
+
+    const tokenCheck = verifyJWT(session.token);
+    return !!tokenCheck?.valid;
+  },
+
+  // Ambil sesi yang valid; jika sudah kedaluwarsa, hapus sesi dan tandai expired: true
+  getValidSession: async () => {
+    const session = await SecureStorage.getItem(SECURE_KEYS.AUTH_SESSION, null);
+    if (!session) {
+      return { session: null, expired: false };
+    }
+
+    if (!AuthService.isSessionValid(session)) {
+      await SecureStorage.deleteItem(SECURE_KEYS.ACCESS_TOKEN);
+      await SecureStorage.deleteItem(SECURE_KEYS.AUTH_SESSION);
+      return { session: null, expired: true };
+    }
+
+    return { session, expired: false };
+  },
+
   // Get remembered credentials (if any)
   getRememberedUser: async () => {
     return await SecureStorage.getItem(SECURE_KEYS.REMEMBERED_USER, null);
@@ -303,8 +481,8 @@ export const AuthService = {
       email: user.email,
       role: user.role,
     };
-    const accessToken = generateJWT(tokenPayload, 3600); // Masa aktif 1 jam
-    const expiresAt = new Date(Date.now() + 3600 * 1000).toISOString();
+    const accessToken = generateJWT(tokenPayload, SESSION_DURATION_SECONDS); // Masa aktif 12 jam
+    const expiresAt = new Date(Date.now() + SESSION_DURATION_MS).toISOString();
 
     // Create session payload
     const session = {
@@ -392,8 +570,8 @@ export const AuthService = {
       email: newUser.email,
       role: newUser.role,
     };
-    const accessToken = generateJWT(tokenPayload, 3600);
-    const expiresAt = new Date(Date.now() + 3600 * 1000).toISOString();
+    const accessToken = generateJWT(tokenPayload, SESSION_DURATION_SECONDS);
+    const expiresAt = new Date(Date.now() + SESSION_DURATION_MS).toISOString();
 
     const session = {
       token: accessToken,

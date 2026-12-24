@@ -22,6 +22,12 @@ import { AuthService } from './src/services/secureStorage';
 import { ApiClient, ApiEventLogs } from './src/services/api';
 import { networkService } from './src/services/network';
 import { showAlert } from './src/utils/alert';
+import {
+  registerForPushNotificationsAsync,
+  setupNotificationListeners,
+  checkColdStartNotification,
+  scheduleLocalTestNotification,
+} from './src/services/notifications';
 
 // Screens
 import AuthScreen from './src/screens/AuthScreen';
@@ -30,7 +36,7 @@ import MenuScreen from './src/screens/MenuScreen';
 import ShiftScreen from './src/screens/ShiftScreen';
 import PresensiScreen from './src/screens/PresensiScreen';
 import RiwayatScreen from './src/screens/RiwayatScreen';
-import SensorScreen from './src/screens/SensorScreen';
+import AboutScreen from './src/screens/AboutScreen';
 
 // Components
 import Header from './src/components/Header';
@@ -45,6 +51,9 @@ function KasirAppContent() {
     isHydrated,
     authSession,
     setAuthSession,
+    sessionExpiredNotice,
+    setSessionExpiredNotice,
+    clearSessionExpiredNotice,
     activeEmployee,
     setActiveEmployee,
     activeShift,
@@ -55,7 +64,7 @@ function KasirAppContent() {
   } = useKasir();
 
   const [isLoading, setIsLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('KASIR'); // KASIR | MENU | SHIFT | PRESENSI | RIWAYAT | SENSOR
+  const [activeTab, setActiveTab] = useState('KASIR'); // KASIR | MENU | SHIFT | PRESENSI | RIWAYAT
 
   // Central Application State
   const [products, setProducts] = useState([]);
@@ -85,6 +94,8 @@ function KasirAppContent() {
   };
 
   const [isOnline, setIsOnline] = useState(networkService.isConnected());
+  const [inAppNotifBanner, setInAppNotifBanner] = useState(null);
+  const [highlightedTxId, setHighlightedTxId] = useState(null);
 
   useEffect(() => {
     // [1] App started log
@@ -97,6 +108,52 @@ function KasirAppContent() {
     return unsub;
   }, []);
 
+  // Aktifkan Device Notification & Listener (Navigasi ke Riwayat saat diketuk)
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+
+    registerForPushNotificationsAsync().catch((e) => {
+      console.warn('[Notification] Init skipped:', e?.message);
+    });
+
+    const handleNotificationResponse = ({ data }) => {
+      const targetScreen = data?.screen;
+      const validTabs = ['KASIR', 'MENU', 'SHIFT', 'PRESENSI', 'RIWAYAT', 'INFO'];
+      if (targetScreen && validTabs.includes(targetScreen)) {
+        setActiveTab(targetScreen);
+      }
+      if (data?.transactionId) {
+        setHighlightedTxId(data.transactionId);
+      }
+    };
+
+    const cleanup = setupNotificationListeners({
+      onNotificationReceived: () => {},
+      onNotificationResponse: handleNotificationResponse,
+    });
+
+    checkColdStartNotification(handleNotificationResponse);
+    return cleanup;
+  }, []);
+
+  // Auto-dismiss in-app notification banner setelah 6 detik
+  useEffect(() => {
+    if (!inAppNotifBanner) return;
+    const timer = setTimeout(() => setInAppNotifBanner(null), 6000);
+    return () => clearTimeout(timer);
+  }, [inAppNotifBanner]);
+
+  // Tampilkan notifikasi di HP saat sesi login kedaluwarsa (> 12 jam) / auto-logout
+  useEffect(() => {
+    if (sessionExpiredNotice) {
+      showAlert(
+        'Sesi Login Berakhir',
+        'Sesi Anda telah kedaluwarsa atau melewati batas waktu 12 jam. Silakan login kembali.',
+        [{ text: 'Login Ulang', onPress: clearSessionExpiredNotice }]
+      );
+    }
+  }, [sessionExpiredNotice, clearSessionExpiredNotice]);
+
   // Initial load
   useEffect(() => {
     async function loadData() {
@@ -105,7 +162,7 @@ function KasirAppContent() {
         await StorageService.init();
         await AuthService.init();
 
-        const [prods, emps, activeEmp, shift, shiftHist, attend, txs, store, session, loginHist] =
+        const [prods, emps, activeEmp, shift, shiftHist, attend, txs, store, sessionResult, loginHist] =
           await Promise.all([
             StorageService.getProducts(),
             StorageService.getEmployees(),
@@ -115,18 +172,29 @@ function KasirAppContent() {
             StorageService.getAttendance(),
             StorageService.getTransactions(),
             StorageService.getStoreInfo(),
-            AuthService.getSession(),
+            AuthService.getValidSession(),
             StorageService.getLoginHistory(),
           ]);
 
-        // Load products (use protected endpoint if session exists)
+        let validSession = sessionResult?.session || null;
+        if (sessionResult?.expired) {
+          setSessionExpiredNotice(true);
+        }
+
+        // Load products (use protected endpoint if session exists and valid)
         let loadedProducts = prods || [];
-        if (session && session.token) {
+        if (validSession && validSession.token) {
           try {
             const protectedProds = await ApiClient.getProtectedProducts();
             if (protectedProds) loadedProducts = protectedProds;
           } catch (e) {
-            console.warn('Initial protected product load fallback:', e);
+            if (e?.status === 401 || e?.message?.includes('kedaluwarsa') || e?.message?.includes('Expired')) {
+              await AuthService.logout();
+              validSession = null;
+              setSessionExpiredNotice(true);
+            } else {
+              console.warn('Initial protected product load fallback:', e);
+            }
           }
         }
 
@@ -138,7 +206,7 @@ function KasirAppContent() {
         setAttendanceList(attend || []);
         setTransactions(txs || []);
         setStoreInfo(store || null);
-        setAuthSession(session || null);
+        setAuthSession(validSession);
         setLoginHistory(loginHist || []);
       } catch (err) {
         console.error('Error loading app data:', err);
@@ -345,6 +413,30 @@ function KasirAppContent() {
     // Refresh shift stats
     const currentShift = await StorageService.getActiveShift();
     setActiveShift(currentShift);
+
+    // Kirim Notifikasi Device saat Pesanan Selesai -> ketuk untuk buka Riwayat Pesanan
+    const notifTitle = 'Pesanan Selesai! 🧾';
+    const notifBody = `Transaksi ${newTx.id} (${StorageService.formatIDR(newTx.grandTotal)}) berhasil dicatat. Ketuk untuk lihat riwayat.`;
+    const notifData = { screen: 'RIWAYAT', transactionId: newTx.id };
+
+    setInAppNotifBanner({
+      title: notifTitle,
+      body: notifBody,
+      transactionId: newTx.id,
+    });
+
+    if (Platform.OS !== 'web') {
+      try {
+        await scheduleLocalTestNotification({
+          title: notifTitle,
+          body: notifBody,
+          data: notifData,
+          delaySeconds: 0,
+        });
+      } catch (e) {
+        console.warn('[Notification] Gagal memicu notifikasi transaksi:', e?.message);
+      }
+    }
   };
 
   if (isLoading || !isHydrated) {
@@ -371,7 +463,9 @@ function KasirAppContent() {
               backgroundColor="#FFFFFF"
               translucent={Platform.OS === 'android'}
             />
-            <AuthScreen onLoginSuccess={handleLoginSuccess} />
+            <View style={[styles.authResponsiveContainer, isTabletOrWide && styles.authDesktopCardWrapper]}>
+              <AuthScreen onLoginSuccess={handleLoginSuccess} />
+            </View>
           </SafeAreaView>
         </View>
       </View>
@@ -390,12 +484,21 @@ function KasirAppContent() {
         return 'Presensi & Kehadiran';
       case 'RIWAYAT':
         return 'Riwayat Transaksi';
-      case 'SENSOR':
-        return 'Sensor Perangkat';
+      case 'INFO':
+        return 'Tentang Aplikasi';
       default:
         return 'KasirKu';
     }
   };
+
+  const navItems = [
+    { key: 'KASIR', label: 'Kasir', icon: 'calculator', iconOutline: 'calculator-outline' },
+    { key: 'MENU', label: 'Menu', icon: 'restaurant', iconOutline: 'restaurant-outline' },
+    { key: 'SHIFT', label: 'Shift', icon: 'time', iconOutline: 'time-outline', hasDot: !!activeShift },
+    { key: 'PRESENSI', label: 'Presensi', icon: 'finger-print', iconOutline: 'finger-print-outline' },
+    { key: 'RIWAYAT', label: 'Riwayat', icon: 'receipt', iconOutline: 'receipt-outline' },
+    { key: 'INFO', label: 'Info', icon: 'information-circle', iconOutline: 'information-circle-outline' },
+  ];
 
   return (
     <View style={styles.appContainer}>
@@ -407,15 +510,97 @@ function KasirAppContent() {
             translucent={Platform.OS === 'android'}
           />
 
-          {/* Top Universal Header */}
-          <Header
-            title={getScreenTitle()}
-            activeEmployee={activeEmployee}
-            activeShift={activeShift}
-            onPressProfile={() => setIsProfileModalOpen(true)}
-            onLogout={handleLogout}
-            isOnline={isOnline}
-          />
+          <View style={[styles.mainShell, isTabletOrWide && styles.mainShellDesktop]}>
+            {/* Desktop / Tablet / Landscape Sidebar Navigation */}
+            {isTabletOrWide && (
+              <View style={styles.desktopSidebar}>
+                <View style={styles.sidebarBrand}>
+                  <View style={styles.sidebarLogoBadge}>
+                    <Ionicons name="storefront" size={20} color="#FFFFFF" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.sidebarBrandTitle}>KasirKu POS</Text>
+                    <Text style={styles.sidebarBrandSub} numberOfLines={1}>
+                      {storeInfo?.name || 'Kasir & Outlet'}
+                    </Text>
+                  </View>
+                </View>
+
+                <ScrollView style={styles.sidebarNavList} showsVerticalScrollIndicator={false}>
+                  {navItems.map((item) => {
+                    const isActive = activeTab === item.key;
+                    return (
+                      <TouchableOpacity
+                        key={item.key}
+                        style={[styles.sidebarNavItem, isActive && styles.sidebarNavItemActive]}
+                        onPress={() => setActiveTab(item.key)}
+                        activeOpacity={0.75}
+                      >
+                        <Ionicons
+                          name={isActive ? item.icon : item.iconOutline}
+                          size={20}
+                          color={isActive ? THEME.colors.primary : THEME.colors.textMuted}
+                        />
+                        <Text
+                          style={[
+                            styles.sidebarNavLabel,
+                            isActive && styles.sidebarNavLabelActive,
+                          ]}
+                        >
+                          {item.label}
+                        </Text>
+                        {item.hasDot && <View style={styles.sidebarShiftDot} />}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+
+                <View style={styles.sidebarFooter}>
+                  <Text style={styles.sidebarFooterText}>
+                    {Platform.OS === 'web' ? 'Web Desktop Mode' : 'Tablet / Landscape'}
+                  </Text>
+                </View>
+              </View>
+            )}
+
+            {/* Main Content Column */}
+            <View style={styles.mainContentArea}>
+              {/* Top Universal Header */}
+              <Header
+                title={getScreenTitle()}
+                activeEmployee={activeEmployee}
+                activeShift={activeShift}
+                onPressProfile={() => setIsProfileModalOpen(true)}
+                onLogout={handleLogout}
+                isOnline={isOnline}
+              />
+
+              {/* Banner Notifikasi Pesanan Selesai (Ketuk untuk langsung ke Riwayat) */}
+              {inAppNotifBanner && (
+                <TouchableOpacity
+                  style={styles.orderNotifBanner}
+                  onPress={() => {
+                    setHighlightedTxId(inAppNotifBanner.transactionId);
+                    setActiveTab('RIWAYAT');
+                    setInAppNotifBanner(null);
+                  }}
+                  activeOpacity={0.85}
+                >
+                  <View style={styles.orderNotifIcon}>
+                    <Ionicons name="notifications" size={18} color="#FFFFFF" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.orderNotifTitle}>{inAppNotifBanner.title}</Text>
+                    <Text style={styles.orderNotifBody} numberOfLines={2}>
+                      {inAppNotifBanner.body}
+                    </Text>
+                  </View>
+                  <View style={styles.orderNotifAction}>
+                    <Text style={styles.orderNotifActionText}>Lihat Riwayat</Text>
+                    <Ionicons name="arrow-forward" size={14} color={THEME.colors.primary} />
+                  </View>
+                </TouchableOpacity>
+              )}
 
       {/* Screen Views */}
       <View style={styles.screenContainer}>
@@ -478,22 +663,25 @@ function KasirAppContent() {
               />
             )}
 
-            {activeTab === 'SENSOR' && (
-              <SensorScreen />
-            )}
-
             {activeTab === 'RIWAYAT' && (
               <RiwayatScreen
                 transactions={transactions}
                 storeInfo={storeInfo}
                 isOnline={isOnline}
+                highlightedTransactionId={highlightedTxId}
+                onClearHighlight={() => setHighlightedTxId(null)}
               />
+            )}
+
+            {activeTab === 'INFO' && (
+              <AboutScreen storeInfo={storeInfo} />
             )}
           </>
         )}
       </View>
 
-      {/* Bottom Navigation Tab Bar */}
+      {/* Bottom Navigation Tab Bar (Khusus Layar Mobile / Portrait Sempit) */}
+      {!isTabletOrWide && (
       <View style={styles.bottomTabBar}>
         <TouchableOpacity
           style={styles.tabItem}
@@ -600,24 +788,27 @@ function KasirAppContent() {
 
         <TouchableOpacity
           style={styles.tabItem}
-          onPress={() => setActiveTab('SENSOR')}
+          onPress={() => setActiveTab('INFO')}
           activeOpacity={0.7}
         >
           <Ionicons
-            name={activeTab === 'SENSOR' ? 'hardware-chip' : 'hardware-chip-outline'}
+            name={activeTab === 'INFO' ? 'information-circle' : 'information-circle-outline'}
             size={22}
-            color={activeTab === 'SENSOR' ? THEME.colors.primary : THEME.colors.textMuted}
+            color={activeTab === 'INFO' ? THEME.colors.primary : THEME.colors.textMuted}
           />
           <Text
             style={[
               styles.tabLabel,
-              activeTab === 'SENSOR' && styles.tabLabelActive,
+              activeTab === 'INFO' && styles.tabLabelActive,
             ]}
           >
-            Sensor
+            Info
           </Text>
         </TouchableOpacity>
       </View>
+      )}
+            </View>
+          </View>
 
       {/* Profile Switcher Modal (Histori Akun & Proteksi Password) */}
       <Modal visible={isProfileModalOpen} transparent animationType="fade">
@@ -821,24 +1012,156 @@ export default function App() {
 const styles = StyleSheet.create({
   appContainer: {
     flex: 1,
-    backgroundColor: Platform.OS === 'web' ? '#0F172A' : '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: THEME.colors.background,
   },
   responsiveWrapper: {
     flex: 1,
     width: '100%',
-    maxWidth: Platform.OS === 'web' ? 540 : '100%',
     backgroundColor: '#FFFFFF',
     overflow: 'hidden',
-    ...(Platform.OS === 'web'
-      ? {
-          shadowColor: '#000',
-          shadowOffset: { width: 0, height: 12 },
-          shadowOpacity: 0.35,
-          shadowRadius: 25,
-        }
-      : {}),
+  },
+  authResponsiveContainer: {
+    flex: 1,
+    width: '100%',
+  },
+  authDesktopCardWrapper: {
+    maxWidth: 480,
+    width: '100%',
+    alignSelf: 'center',
+    justifyContent: 'center',
+  },
+  mainShell: {
+    flex: 1,
+    flexDirection: 'column',
+  },
+  mainShellDesktop: {
+    flexDirection: 'row',
+  },
+  desktopSidebar: {
+    width: 230,
+    backgroundColor: '#FFFFFF',
+    borderRightWidth: 1,
+    borderRightColor: THEME.colors.border,
+    paddingVertical: 16,
+    paddingHorizontal: 12,
+    justifyContent: 'space-between',
+  },
+  sidebarBrand: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 8,
+    paddingBottom: 16,
+    marginBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: THEME.colors.border,
+  },
+  sidebarLogoBadge: {
+    width: 38,
+    height: 38,
+    borderRadius: 10,
+    backgroundColor: THEME.colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sidebarBrandTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: THEME.colors.text,
+  },
+  sidebarBrandSub: {
+    fontSize: 11,
+    color: THEME.colors.textMuted,
+  },
+  sidebarNavList: {
+    flex: 1,
+  },
+  sidebarNavItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    marginBottom: 4,
+  },
+  sidebarNavItemActive: {
+    backgroundColor: THEME.colors.primaryLight,
+  },
+  sidebarNavLabel: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: THEME.colors.textMuted,
+    flex: 1,
+  },
+  sidebarNavLabelActive: {
+    color: THEME.colors.primaryDark,
+    fontWeight: '800',
+  },
+  sidebarShiftDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: THEME.colors.success,
+  },
+  sidebarFooter: {
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: THEME.colors.border,
+    alignItems: 'center',
+  },
+  sidebarFooterText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: THEME.colors.textLight,
+  },
+  mainContentArea: {
+    flex: 1,
+    backgroundColor: THEME.colors.background,
+  },
+  orderNotifBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#EFF6FF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#BFDBFE',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  orderNotifIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: THEME.colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  orderNotifTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: THEME.colors.primaryDark,
+  },
+  orderNotifBody: {
+    fontSize: 11,
+    color: THEME.colors.text,
+    marginTop: 1,
+  },
+  orderNotifAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+  },
+  orderNotifActionText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: THEME.colors.primary,
   },
   safeArea: {
     flex: 1,

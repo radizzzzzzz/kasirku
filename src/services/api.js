@@ -13,7 +13,7 @@
 
 import { generateJWT, verifyJWT, decodeJWT } from './jwt';
 import { StorageService } from './storage';
-import { SecureStorage, SECURE_KEYS } from './secureStorage';
+import { SecureStorage, SECURE_KEYS, SESSION_DURATION_SECONDS, SESSION_DURATION_MS } from './secureStorage';
 import { networkService } from './network';
 import { ENV } from '../config/env';
 
@@ -163,8 +163,8 @@ export const ApiServer = {
       role: user.role,
     };
 
-    const accessToken = generateJWT(tokenPayload, 3600);
-    const expiresAt = new Date(Date.now() + 3600 * 1000).toISOString();
+    const accessToken = generateJWT(tokenPayload, SESSION_DURATION_SECONDS);
+    const expiresAt = new Date(Date.now() + SESSION_DURATION_MS).toISOString();
 
     return {
       status: 200,
