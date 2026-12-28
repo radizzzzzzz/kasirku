@@ -6,76 +6,82 @@ Aplikasi ini dibangun menggunakan **React Native + Expo** dengan bahasa **JavaSc
 
 ---
 
-## 🌟 Masalah & Solusi yang Diatasi
+## 🌟 Masalah, Target, dan Solusi
 
-- **Masalah:**
-  1. Transaksi, presensi, dan pergantian shift kasir yang masih manual rawan human-error.
-  2. Pemilik usaha kesulitan memantau pekerja yang bertugas pada setiap transaksi.
-  3. Ketidaksesuaian antara uang tunai di laci kasir dengan total penjualan di sistem saat serah terima shift.
-- **Solusi:**
-  1. Integrasi kasir digital: Pilih menu, tentukan jumlah & catatan khusus, hitung diskon dan subtotal secara otomatis.
-  2. Pembuatan **Nota Digital** bergaya thermal receipt lengkap dengan nama kasir, shift aktif, nomor nota, dan fitur **Bagikan Nota** (Share via WhatsApp/Notes).
-  3. **Presensi Pekerja**: Catat jam masuk (Clock-In) dan jam pulang (Clock-Out) dengan deteksi status *Tepat Waktu* atau *Terlambat*.
-  4. **Manajemen Shift**: Input modal awal laci (*Opening Cash*), rekapitulasi real-time penjualan tunai & QRIS, serta rekonsiliasi uang fisik saat tutup shift (*Closing Cash*) dengan deteksi selisih otomatis.
+### 1. Masalah
+1. **Pencatatan Manual Rawan Kesalahan**: Transaksi penjualan, penghitungan kembalian/diskon, presensi, dan pergantian shift yang masih dicatat manual berisiko tinggi menimbulkan human-error.
+2. **Kurangnya Transparansi & Akuntabilitas Karyawan**: Pemilik usaha kesulitan memastikan siapa kasir yang bertugas pada tiap transaksi serta memverifikasi kehadiran dan lokasi kerja kasir secara nyata.
+3. **Selisih Kas Saat Serah Terima Shift**: Sering terjadi ketidaksesuaian antara uang tunai fisik di laci kasir dengan total penjualan di catatan saat tutup shift.
+4. **Keterbatasan Akses Lintas Perangkat**: Aplikasi kasir konvensional sering hanya nyaman di satu ukuran layar atau sulit digunakan di smartphone, tablet, maupun browser desktop secara bersamaan.
+
+### 2. Target
+1. **UMKM, Kafe, Restoran, dan Toko Ritel**: Menyediakan aplikasi kasir (*Point of Sale*) yang cepat, ringan, dan mudah dioperasikan oleh kasir maupun pemilik usaha.
+2. **Multi-Perangkat & Multi-Platform**: Mendukung penggunaan di smartphone (Android & iOS, portrait/landscape), tablet, hingga web desktop dalam satu codebase.
+3. **Keamanan & Keandalan Operasional**: Menjaga sesi login kasir tetap aman (token terenkripsi, biometrik, dan batas sesi 12 jam) serta memastikan data operasional tetap aman saat aplikasi masuk *background* maupun kondisi jaringan tidak stabil.
+
+### 3. Solusi
+1. **Kasir Digital Terintegrasi**: Pemilihan menu cepat, catatan per item, diskon otomatis, pembayaran Tunai (hitung kembalian) maupun QRIS, serta pembuatan **Nota Digital** yang dapat dibagikan langsung.
+2. **Manajemen Shift & Rekonsiliasi Kas Otomatis**: Input modal awal laci (*Opening Cash*), rekap penjualan Tunai & QRIS secara real-time, serta verifikasi uang fisik saat tutup shift (*Closing Cash*) dengan deteksi selisih otomatis.
+3. **Presensi Berbasis Bukti Kamera & GPS**: Clock-In dan Clock-Out menggunakan kamera langsung (*timestamp watermark*) serta verifikasi koordinat lokasi outlet (`Latitude`, `Longitude`, `Akurasi`).
+4. **Notifikasi & Navigasi Responsif**: Notifikasi perangkat otomatis saat pesanan selesai yang langsung mengarahkan ke detail struk di Riwayat, serta tampilan adaptif (Bottom Tab Bar di HP, Sidebar & Grid Multi-Kolom di Tablet/Web Desktop).
 
 ---
 
-## 📱 Core Fitur
+## 📱 Core Fitur Terbaru
 
 ### 1. Kasir (Point of Sale)
-- Filter kategori menu (*Semua, Makanan, Minuman, Snack, Paket*).
-- Kolom pencarian menu real-time.
-- Pemilihan produk dengan kontrol kuantitas (+ / -), deteksi batas stok, dan catatan kustom per item (*misal: "Kurang manis", "Pedas"*).
+- Filter kategori menu (*Semua, Makanan, Minuman, Snack, Paket*) dan pencarian menu real-time.
+- Tampilan adaptif: daftar 1 kolom di HP portrait dan grid multi-kolom (2–3 kolom) di Tablet, Landscape, dan Web Desktop.
+- Kontrol kuantitas (`+` / `-`), deteksi batas stok, dan catatan kustom per item (*misal: "Kurang manis", "Pedas"*).
+- **Sensor Akselerometer (*Shake to Clear*)**: Goyangkan perangkat untuk mengosongkan keranjang belanja dengan konfirmasi aman, disertai umpan balik getar (*haptic*).
 - Floating Bar Keranjang & Drawer Keranjang lengkap.
 - Pembayaran fleksibel:
   - **Tunai / Cash**: Tombol pecahan uang cepat (*Uang Pas, Rp 20.000, Rp 50.000, Rp 100.000*), input nominal kustom, dan hitung uang kembalian otomatis.
-  - **QRIS / Transfer**: Tampilan barcode QRIS standar nasional dan verifikasi otomatis.
-  - Fitur diskon persentase (Normal, 5%, 10%, 15%).
+  - **QRIS Digital**: Tampilan kode QRIS lengkap dengan nominal pembayaran dan fitur perbesar QR.
+  - Fitur diskon persentase (*Normal, 5%, 10%, 15%*).
 
-### 2. Nota Digital
-- Desain struk belanja digital thermal yang rapi dan elegan.
-- Rincian toko, nomor nota unik, tanggal & waktu transaksi, nama kasir, shift, rincian pesanan, subtotal, diskon, grand total, dan metode pembayaran.
-- Tombol **Bagikan Nota** menggunakan native Share dialog untuk dikirimkan ke pelanggan via WhatsApp, SMS, dll.
+### 2. Nota Digital & Notifikasi Pesanan Selesai
+- Desain struk belanja digital bergaya thermal receipt lengkap dengan info outlet, nomor nota unik, tanggal & waktu, nama kasir, shift, rincian item, diskon, dan metode pembayaran.
+- Tombol **Bagikan Nota** via native Share dialog (WhatsApp, Notes, dll.).
+- **Device Notification (`expo-notifications`)**: Saat transaksi selesai, sistem memicu notifikasi perangkat dan banner in-app; mengetuk notifikasi langsung mengarahkan kasir ke tab **Riwayat** dan membuka struk transaksi terkait.
 
 ### 3. Katalog Menu & Harga
-- Menampilkan seluruh daftar menu beserta harga jual, harga modal, dan sisa stok.
-- Tambah menu baru (Nama, Kategori, Harga Jual, Modal, Stok, Deskripsi).
-- Edit data menu dan hapus menu dengan dialog konfirmasi.
-- Toggle ketersediaan menu secara cepat (*Tersedia / Habis*).
+- Daftar menu tervirtualisasi (`FlatList`) beserta harga jual, harga modal, dan sisa stok.
+- Tambah, edit, dan hapus menu dengan dialog konfirmasi serta toggle ketersediaan cepat (*Tersedia / Habis*).
+- Penanganan status API lengkap (*Loading, Retrying, Empty, Timeout, Offline, Error 4xx/5xx*).
 
 ### 4. Manajemen Shift & Rekonsiliasi Kas
 - Informasi shift aktif (*Pagi, Siang, Malam*), jam mulai, dan kasir yang bertugas.
-- Menampilkan nominal **Uang Seharusnya di Laci** (*Modal Awal + Total Penjualan Tunai*).
-- **Tutup Shift & Rekap Kasir**:
-  - Input jumlah uang fisik aktual di laci.
-  - Sistem otomatis menghitung selisih (*Kas Sesuai, Kelebihan Kas, atau Kekurangan Kas*).
-  - Catatan serah terima shift.
-- Buka shift baru dengan menentukan modal awal kasir.
-- Riwayat seluruh serah terima shift sebelumnya.
+- Perhitungan otomatis **Uang Seharusnya di Laci** (*Modal Awal + Penjualan Tunai*).
+- **Tutup Shift & Rekap Kasir**: Input uang fisik aktual di laci dengan deteksi selisih otomatis (*Kas Sesuai, Kelebihan Kas, atau Kekurangan Kas*), catatan serah terima, dan riwayat shift.
 
-### 5. Presensi & Kehadiran Pekerja
-- Jam digital real-time (*Live Clock*) dan tanggal hari ini.
-- Presensi Masuk (*Clock-In*) dengan deteksi otomatis status *Tepat Waktu* atau *Terlambat*.
-- Presensi Pulang (*Clock-Out*) dengan perhitungan durasi jam kerja.
-- Ganti akun pekerja yang sedang bertugas (*Multi-employee support*).
-- Log riwayat kehadiran pekerja.
+### 5. Presensi Kamera & Lokasi Outlet (GPS)
+- Jam digital real-time (*Live Clock*) dan deteksi otomatis status *Tepat Waktu* atau *Terlambat* saat Clock-In, serta perhitungan durasi kerja saat Clock-Out.
+- **Kamera Presensi (`expo-camera`)**: Pengambilan foto bukti kehadiran dengan panduan bingkai wajah, switch kamera depan/belakang, dan watermark waktu + identitas kasir secara live.
+- **Lokasi Outlet (`expo-location`)**: Mengambil koordinat GPS (*Latitude, Longitude, Akurasi*) dengan penanganan izin lokasi yang aman.
+- Log riwayat kehadiran pekerja lengkap dengan preview foto bukti presensi.
 
 ### 6. Riwayat Transaksi & Ringkasan Keuangan
-- Ringkasan omset total, total transaksi, total penjualan tunai, dan total QRIS.
-- Filter transaksi berdasarkan metode pembayaran (*Semua, Tunai, QRIS*).
-- Klik kartu transaksi mana saja untuk membuka kembali **Nota Digital**.
+- Ringkasan total omset, jumlah order, total penjualan Tunai, dan total QRIS.
+- Filter transaksi (*Semua, Tunai, QRIS*) dengan layout adaptif 1–2 kolom.
+- Ketuk kartu transaksi mana saja untuk membuka kembali **Nota Digital**.
 
-### 7. Otentikasi & Arsitektur Dual-Storage (Secure Storage & Local Storage)
-- **Layar Login & Registrasi Akun**:
-  - Validasi username/email dan password sebelum dapat mengakses sistem kasir.
-  - Fitur intip password (show/hide password).
-  - Opsi *Ingat Sesi Login* (*Remember Me*).
-  - Pilihan cepat akun demo (1-klik isi akun bawaan untuk mempermudah testing).
-  - Registrasi user baru dengan pemilihan peran (*Kasir & Barista, Kasir & Kitchen, Supervisor, Admin*).
-  - Fitur **Logout / Keluar Sesi** langsung dari Header atau modal profil kasir.
+### 7. Otentikasi, Biometrik, Sesi 12 Jam & Dual-Storage
+- **Login, Registrasi & Biometrik (`expo-local-authentication`)**: Login menggunakan username/email + password atau verifikasi biometrik perangkat (Face ID / Sidik Jari), dilengkapi sensor getar saat kata sandi salah.
+- **Batas Sesi 12 Jam & Auto-Logout**: Token JWT dan sesi login berlaku 12 jam; jika melewati batas waktu saat aplikasi dibuka ulang atau kembali dari *background*, sistem otomatis logout, menampilkan notifikasi *"Sesi Login Berakhir"*, dan mengarahkan kembali ke halaman Login.
+- **Switch Akun Kasir**: Supervisor dapat beralih akun langsung, sedangkan non-supervisor wajib verifikasi kata sandi.
 - **Arsitektur Dual Storage**:
-  - 🔐 **Secure Storage (`expo-secure-store`)**: Menyimpan kata sandi, token otentikasi sesi aktif, dan kredensial login terenkripsi secara aman menggunakan hardware Keystore (Android) / Keychain (iOS) dengan fallback yang aman.
-  - 💾 **Local Storage (`AsyncStorage`)**: Menyimpan data operasional aplikasi offline seperti katalog produk, keranjang, riwayat shift, transaksi, dan data toko.
+  - 🔐 **Secure Storage (`expo-secure-store`)**: Menyimpan token JWT, sesi login, dan data biometrik terenkripsi di Keystore/Keychain.
+  - 💾 **Local Storage (`AsyncStorage`)**: Menyimpan katalog menu, riwayat shift, transaksi, presensi, dan preferensi aplikasi.
+
+### 8. Tentang Aplikasi & Informasi Perangkat (`AboutScreen`)
+- Menampilkan logo resmi **KasirKu**, `Application ID` (`com.kasirku.app`), `App Version`, `Build Number`, mode `Environment` (*Development / Production*), dan nama outlet aktif.
+- Menampilkan **Informasi Perangkat (`expo-device`)** yang sedang digunakan (*Model Perangkat, Merek/Manufaktur, Sistem Operasi, dan Tipe Akses*).
+
+### 9. State Management, App Lifecycle, Optimasi Performa & Production Readiness
+- **Global State & Lifecycle (`KasirContext` + `AppState`)**: Sinkronisasi state lintas halaman, persistensi otomatis saat *background/inactive*, dan pemulihan state (*rehydration*) setelah aplikasi ditutup paksa.
+- **Optimasi Performa**: Penggunaan `FlatList`, `React.memo`, `useMemo`, `useCallback`, serta cleanup seluruh listener dan timer untuk mencegah *memory leak*.
+- **Stabilitas & Release (`ErrorBoundary`, `env.js`, `eas.json`)**: Penangkap error global agar aplikasi tidak force-close, pemisahan environment Development/Production, serta konfigurasi build **Expo EAS** (Android APK/AAB & iOS IPA).
 
 ---
 
