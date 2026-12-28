@@ -1,5 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { INITIAL_PRODUCTS, INITIAL_EMPLOYEES, INITIAL_STORE_INFO } from '../constants/initialData';
+import {
+  INITIAL_PRODUCTS,
+  INITIAL_EMPLOYEES,
+  INITIAL_STORE_INFO,
+  INITIAL_TRANSACTIONS,
+  INITIAL_SHIFT_HISTORY,
+  INITIAL_ATTENDANCE,
+} from '../constants/initialData';
 
 const KEYS = {
   PRODUCTS: '@kasirku_products',
@@ -69,6 +76,21 @@ export const StorageService = {
       const store = await safeGet(KEYS.STORE_INFO, null);
       if (!store) {
         await safeSet(KEYS.STORE_INFO, INITIAL_STORE_INFO);
+      }
+
+      const existingTx = await safeGet(KEYS.TRANSACTIONS, null);
+      if (!existingTx || existingTx.length === 0) {
+        await safeSet(KEYS.TRANSACTIONS, INITIAL_TRANSACTIONS);
+      }
+
+      const existingShiftHist = await safeGet(KEYS.SHIFT_HISTORY, null);
+      if (!existingShiftHist || existingShiftHist.length === 0) {
+        await safeSet(KEYS.SHIFT_HISTORY, INITIAL_SHIFT_HISTORY);
+      }
+
+      const existingAttend = await safeGet(KEYS.ATTENDANCE, null);
+      if (!existingAttend || existingAttend.length === 0) {
+        await safeSet(KEYS.ATTENDANCE, INITIAL_ATTENDANCE);
       }
 
       // Check active shift - if none, start a default morning shift so app is ready to sell

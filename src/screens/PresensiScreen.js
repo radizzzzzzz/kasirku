@@ -22,6 +22,14 @@ import * as Location from 'expo-location';
 import { THEME } from '../constants/theme';
 import { StorageService } from '../services/storage';
 
+const LOCAL_FALLBACK_ASSET = require('../../assets/icon.jpg');
+const LOCAL_FALLBACK_PHOTO =
+  typeof LOCAL_FALLBACK_ASSET === 'string'
+    ? LOCAL_FALLBACK_ASSET
+    : LOCAL_FALLBACK_ASSET?.uri ||
+      (Image.resolveAssetSource ? Image.resolveAssetSource(LOCAL_FALLBACK_ASSET)?.uri : '') ||
+      '';
+
 export default function PresensiScreen({
   activeEmployee,
   employees,
@@ -183,7 +191,7 @@ export default function PresensiScreen({
     // Fallback untuk Web atau jika kamera ref belum siap
     if (Platform.OS === 'web' || !cameraRef.current) {
       setCapturedPhoto({
-        uri: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=320&auto=format&fit=crop&q=70',
+        uri: LOCAL_FALLBACK_PHOTO,
         timestamp: timestampNow,
       });
       return;
@@ -207,7 +215,7 @@ export default function PresensiScreen({
       console.warn('Gagal jepret kamera fisik:', err);
       // Fallback aman agar presensi tetap tersimpan dengan timestamp
       setCapturedPhoto({
-        uri: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=320&auto=format&fit=crop&q=70',
+        uri: LOCAL_FALLBACK_PHOTO,
         timestamp: timestampNow,
       });
     } finally {
@@ -232,7 +240,7 @@ export default function PresensiScreen({
     } catch (e) {}
 
     setCapturedPhoto({
-      uri: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=500&auto=format&fit=crop&q=80',
+      uri: LOCAL_FALLBACK_PHOTO,
       timestamp: timestampNow,
     });
   };

@@ -1,7 +1,27 @@
+# Dependencies
 node_modules/
-.expo/
+vendor/
+.venv/
+__pycache__/
+
+# Environment & Secrets
+.env
+.env.local
+.env.production
+
+# Build Outputs & Binary Releases (upload APK ke GitHub Releases, bukan git push!)
+.next/
 dist/
+build/
 web-build/
+.expo/
+*.apk
+*.aab
+*.ipa
+*.zip
+*.log
+
+# Keys & OS
 npm-debug.*
 *.jks
 *.p8

@@ -2,7 +2,26 @@
 
 Aplikasi mobile kasir modern (**Point of Sale**) yang mengintegrasikan pencatatan pesanan, katalog menu, pembuatan nota transaksi otomatis, presensi kehadiran pekerja, dan manajemen pergantian shift kasir (rekonsiliasi saldo fisik vs sistem).
 
-Aplikasi ini dibangun menggunakan **React Native + Expo** dengan bahasa **JavaScript** dan penyimpanan lokal **AsyncStorage**, siap dijalankan langsung di smartphone melalui **Expo Go**.
+Aplikasi ini dibangun menggunakan **React Native + Expo SDK 58** dengan bahasa **JavaScript** dan arsitektur **Dual Storage** (`AsyncStorage` pre-seeded + `expo-secure-store`), siap dijalankan langsung di smartphone melalui **Expo Go**, **APK Android**, maupun **Web Desktop**.
+
+---
+
+## 🛠️ Tech Stack
+
+- **Framework:** React Native `0.88.2` + Expo `~58.1.4` (Android, iOS, & Web)
+- **Navigasi & UI:** React Context API (`KasirContext`) + Adaptive Layout (Bottom Tab Bar di Mobile & Sidebar + Grid di Tablet/Web Desktop)
+- **Storage & Keamanan:** `AsyncStorage` (Pre-seeded data awal & operasional offline) + `expo-secure-store` (JWT Token & Sesi Biometrik)
+- **Device Access:** `expo-camera`, `expo-location`, `expo-device`, `expo-local-authentication`, `expo-notifications`, `expo-sensors`
+
+---
+
+## 🔑 Akun Demo (Wajib Aktif)
+
+| Role | Username / Email | Password |
+| :--- | :--- | :--- |
+| **Admin / Supervisor** | `admin` / `admin@kasirku.com` | `admin123` |
+| **Kasir & Barista** | `syauqi` / `syauqi@kasirku.com` | `password123` |
+| **Kasir & Kitchen** | `siti` / `siti@kasirku.com` | `password123` |
 
 ---
 
@@ -183,16 +202,35 @@ Fitur error handling, loading, timeout, dan offline diterapkan secara langsung p
 - **Empty State Alami**: Jika belum ada menu di database lokal, aplikasi otomatis menampilkan ilustrasi kotak kosong (*"Belum ada data"*) dan tombol *"Muat Menu Bawaan"*.
 - **Timeout Otomatis**: Jika request melebihi batas waktu 4 detik, request dibatalkan (*Abort*) dan memicu tampilan *"Waktu permintaan habis"*.
 
-## 🚀 Cara Menjalankan di Expo Go (HP Smartphone)
+## 🚀 Cara Menjalankan Lokal
 
-1. **Pastikan HP dan Laptop terhubung ke jaringan Wi-Fi yang sama** (atau hotspot HP).
-2. Install aplikasi **Expo Go** di smartphone melalui Google Play Store (Android) atau App Store (iOS).
-3. Buka terminal di folder proyek ini (`try_mobile`), lalu jalankan perintah:
+1. Salin template environment (opsional, untuk konfigurasi publik):
+   ```bash
+   cp .env.example .env
+   ```
+2. Install seluruh dependensi:
+   ```bash
+   npm install
+   ```
+3. Jalankan server Expo:
    ```bash
    npx expo start
    ```
-   *(atau `npm start`)*
-4. Terminal akan menampilkan **QR Code**:
-   - **Android**: Buka aplikasi Expo Go di HP, pilih tombol **"Scan QR code"**, lalu arahkan kamera ke QR code di terminal.
-   - **iOS**: Buka aplikasi Kamera bawaan iPhone, arahkan ke QR code, lalu klik banner untuk membuka di Expo Go.
-5. Aplikasi **KasirKu** akan langsung terbuka dan siap didemokan!
+   *(Tekan `w` untuk membuka di browser Web Desktop, atau scan QR Code menggunakan **Expo Go** di Android/iOS).*
+
+---
+
+## 📦 Rilis APK & Bundle Web
+
+- **Unduh `app.apk` versi terbaru** dan **`web-dist.zip`** pada halaman **GitHub Releases** repository ini.
+- Untuk membuat bundle web statis secara lokal:
+  ```bash
+  npx expo export --platform web
+  npx serve dist
+  ```
+
+---
+
+## 🎬 Video Marketing & Pameran
+
+- **Instagram (Publik):** *(Tambahkan link Instagram Reels/Feed Anda di sini setelah diunggah dengan mention/tag `gitkarya.rajatransform.com`)*

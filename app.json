@@ -3,6 +3,7 @@
     "name": "KasirKu",
     "slug": "kasirku",
     "version": "1.0.0",
+    "description": "Aplikasi kasir POS mobile modern dengan manajemen menu, shift, presensi kamera & GPS, dan notifikasi pesanan.",
     "orientation": "default",
     "icon": "./assets/icon.jpg",
     "userInterfaceStyle": "light",
