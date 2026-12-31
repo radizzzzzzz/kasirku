@@ -16,6 +16,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import { THEME } from './src/constants/theme';
 import { StorageService } from './src/services/storage';
 import { AuthService } from './src/services/secureStorage';
@@ -28,6 +29,7 @@ import {
   checkColdStartNotification,
   scheduleLocalTestNotification,
 } from './src/services/notifications';
+import { syncExternalCatalogReference } from './src/services/externalMenuApi';
 
 // Screens
 import AuthScreen from './src/screens/AuthScreen';
@@ -45,6 +47,7 @@ import ErrorBoundary from './src/components/ErrorBoundary';
 import { KasirProvider, useKasir } from './src/context/KasirContext';
 
 function KasirAppContent() {
+  const router = useRouter();
   const { width: windowWidth } = useWindowDimensions();
   const isTabletOrWide = windowWidth >= 768;
   const {
@@ -143,12 +146,12 @@ function KasirAppContent() {
     return () => clearTimeout(timer);
   }, [inAppNotifBanner]);
 
-  // Tampilkan notifikasi di HP saat sesi login kedaluwarsa (> 12 jam) / auto-logout
+  // Tampilkan notifikasi di HP saat sesi login kedaluwarsa (ditutup / background > 15 menit / > 12 jam)
   useEffect(() => {
     if (sessionExpiredNotice) {
       showAlert(
         'Sesi Login Berakhir',
-        'Sesi Anda telah kedaluwarsa atau melewati batas waktu 12 jam. Silakan login kembali.',
+        'Sesi Anda telah berakhir karena aplikasi ditutup atau tidak aktif di background. Silakan login kembali.',
         [{ text: 'Login Ulang', onPress: clearSessionExpiredNotice }]
       );
     }
@@ -162,7 +165,7 @@ function KasirAppContent() {
         await StorageService.init();
         await AuthService.init();
 
-        const [prods, emps, activeEmp, shift, shiftHist, attend, txs, store, sessionResult, loginHist] =
+        const [prods, emps, activeEmp, shift, shiftHist, attend, txs, store, loginHist] =
           await Promise.all([
             StorageService.getProducts(),
             StorageService.getEmployees(),
@@ -172,33 +175,10 @@ function KasirAppContent() {
             StorageService.getAttendance(),
             StorageService.getTransactions(),
             StorageService.getStoreInfo(),
-            AuthService.getValidSession(),
             StorageService.getLoginHistory(),
           ]);
 
-        let validSession = sessionResult?.session || null;
-        if (sessionResult?.expired) {
-          setSessionExpiredNotice(true);
-        }
-
-        // Load products (use protected endpoint if session exists and valid)
-        let loadedProducts = prods || [];
-        if (validSession && validSession.token) {
-          try {
-            const protectedProds = await ApiClient.getProtectedProducts();
-            if (protectedProds) loadedProducts = protectedProds;
-          } catch (e) {
-            if (e?.status === 401 || e?.message?.includes('kedaluwarsa') || e?.message?.includes('Expired')) {
-              await AuthService.logout();
-              validSession = null;
-              setSessionExpiredNotice(true);
-            } else {
-              console.warn('Initial protected product load fallback:', e);
-            }
-          }
-        }
-
-        setProducts(loadedProducts);
+        setProducts(prods || []);
         setEmployees(emps || []);
         setActiveEmployee(activeEmp || null);
         setActiveShift(shift || null);
@@ -206,8 +186,16 @@ function KasirAppContent() {
         setAttendanceList(attend || []);
         setTransactions(txs || []);
         setStoreInfo(store || null);
-        setAuthSession(validSession);
         setLoginHistory(loginHist || []);
+
+        // Sinkronisasi referensi katalog eksternal secara non-blocking (.then / Promise)
+        syncExternalCatalogReference()
+          .then((result) => {
+            if (result?.items?.length) {
+              ApiEventLogs.add('EXT', `Referensi eksternal dimuat (${result.items.length} item)`);
+            }
+          })
+          .catch(() => {});
       } catch (err) {
         console.error('Error loading app data:', err);
       } finally {
@@ -408,35 +396,48 @@ function KasirAppContent() {
     }
   };
 
+  // Helper terpusat untuk notifikasi perangkat + banner in-app (Pembayaran, Mulai Shift, Selesai Shift)
+  const triggerAppNotification = async ({ title, body, data = {} }) => {
+    setInAppNotifBanner({
+      title,
+      body,
+      data,
+    });
+
+    if (Platform.OS !== 'web') {
+      try {
+        await scheduleLocalTestNotification({
+          title,
+          body,
+          data,
+          delaySeconds: 0,
+        });
+      } catch (e) {
+        console.warn('[Notification] Gagal memicu notifikasi:', e?.message);
+      }
+    }
+  };
+
   const handleTransactionComplete = async (newTx) => {
     setTransactions((prev) => [newTx, ...prev]);
     // Refresh shift stats
     const currentShift = await StorageService.getActiveShift();
     setActiveShift(currentShift);
 
-    // Kirim Notifikasi Device saat Pesanan Selesai -> ketuk untuk buka Riwayat Pesanan
-    const notifTitle = 'Pesanan Selesai! 🧾';
-    const notifBody = `Transaksi ${newTx.id} (${StorageService.formatIDR(newTx.grandTotal)}) berhasil dicatat. Ketuk untuk lihat riwayat.`;
-    const notifData = { screen: 'RIWAYAT', transactionId: newTx.id };
-
-    setInAppNotifBanner({
-      title: notifTitle,
-      body: notifBody,
-      transactionId: newTx.id,
+    // Notifikasi saat pembayaran pesanan sudah selesai / masuk -> ketuk untuk buka Riwayat Pesanan
+    await triggerAppNotification({
+      title: 'Pembayaran Pesanan Masuk! 🧾',
+      body: `Pembayaran ${newTx.paymentMethod} untuk ${newTx.id} (${StorageService.formatIDR(newTx.grandTotal)}) telah selesai. Ketuk untuk lihat riwayat.`,
+      data: {
+        screen: 'RIWAYAT',
+        transactionId: newTx.id,
+        total: String(newTx.grandTotal || 0),
+        method: newTx.paymentMethod,
+        cashier: newTx.cashierName,
+        date: newTx.date,
+        time: newTx.time,
+      },
     });
-
-    if (Platform.OS !== 'web') {
-      try {
-        await scheduleLocalTestNotification({
-          title: notifTitle,
-          body: notifBody,
-          data: notifData,
-          delaySeconds: 0,
-        });
-      } catch (e) {
-        console.warn('[Notification] Gagal memicu notifikasi transaksi:', e?.message);
-      }
-    }
   };
 
   if (isLoading || !isHydrated) {
@@ -575,13 +576,16 @@ function KasirAppContent() {
                 isOnline={isOnline}
               />
 
-              {/* Banner Notifikasi Pesanan Selesai (Ketuk untuk langsung ke Riwayat) */}
+              {/* Banner Notifikasi Pesanan / Shift (Ketuk untuk langsung ke halaman tujuan) */}
               {inAppNotifBanner && (
                 <TouchableOpacity
                   style={styles.orderNotifBanner}
                   onPress={() => {
-                    setHighlightedTxId(inAppNotifBanner.transactionId);
-                    setActiveTab('RIWAYAT');
+                    const targetScreen = inAppNotifBanner.data?.screen || 'RIWAYAT';
+                    if (inAppNotifBanner.data?.transactionId) {
+                      setHighlightedTxId(inAppNotifBanner.data.transactionId);
+                    }
+                    setActiveTab(targetScreen);
                     setInAppNotifBanner(null);
                   }}
                   activeOpacity={0.85}
@@ -595,8 +599,32 @@ function KasirAppContent() {
                       {inAppNotifBanner.body}
                     </Text>
                   </View>
+                  {inAppNotifBanner.data?.transactionId && (
+                    <TouchableOpacity
+                      style={[styles.orderNotifAction, { marginRight: 6 }]}
+                      onPress={() => {
+                        const d = inAppNotifBanner.data;
+                        setInAppNotifBanner(null);
+                        router.push({
+                          pathname: '/transaction-detail',
+                          params: {
+                            id: d.transactionId,
+                            total: d.total,
+                            method: d.method,
+                            cashier: d.cashier,
+                            date: d.date,
+                            time: d.time,
+                          },
+                        });
+                      }}
+                    >
+                      <Text style={styles.orderNotifActionText}>Detail</Text>
+                    </TouchableOpacity>
+                  )}
                   <View style={styles.orderNotifAction}>
-                    <Text style={styles.orderNotifActionText}>Lihat Riwayat</Text>
+                    <Text style={styles.orderNotifActionText}>
+                      {inAppNotifBanner.data?.screen === 'SHIFT' ? 'Lihat Shift' : 'Lihat Riwayat'}
+                    </Text>
                     <Ionicons name="arrow-forward" size={14} color={THEME.colors.primary} />
                   </View>
                 </TouchableOpacity>
@@ -648,6 +676,7 @@ function KasirAppContent() {
                 activeEmployee={activeEmployee}
                 shiftHistory={shiftHistory}
                 onUpdateShiftHistory={setShiftHistory}
+                onNotifyShift={triggerAppNotification}
                 isOnline={isOnline}
               />
             )}
@@ -998,6 +1027,8 @@ function KasirAppContent() {
     </View>
   );
 }
+
+export { KasirAppContent };
 
 export default function App() {
   return (

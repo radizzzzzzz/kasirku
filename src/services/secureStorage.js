@@ -4,12 +4,11 @@ import { Platform } from 'react-native';
 
 import { generateJWT, verifyJWT } from './jwt';
 
-// Masa aktif sesi login: 12 jam
-// export const SESSION_DURATION_SECONDS = 12 * 60 * 60;
-// export const SESSION_DURATION_MS = SESSION_DURATION_SECONDS * 1000;
-
-export const SESSION_DURATION_SECONDS = 20;
+// Masa aktif sesi login POS ideal: 12 jam (1 shift kerja), dan 15 menit saat di background
+export const SESSION_DURATION_SECONDS = 12 * 60 * 60;
 export const SESSION_DURATION_MS = SESSION_DURATION_SECONDS * 1000;
+export const BACKGROUND_TIMEOUT_SECONDS = 15 * 60;
+export const BACKGROUND_TIMEOUT_MS = BACKGROUND_TIMEOUT_SECONDS * 1000;
 
 // Keys used in Secure Storage
 export const SECURE_KEYS = {
@@ -19,6 +18,7 @@ export const SECURE_KEYS = {
   REMEMBERED_USER: 'kasirku_remembered_user',
   BIOMETRIC_SESSION: 'kasirku_biometric_session',
   BIOMETRIC_LOGIN_ENABLED: 'kasirku_biometric_login_enabled',
+  LAST_BACKGROUND_AT: 'kasirku_last_background_at',
 };
 
 // Default accounts seeded securely on first run
@@ -215,6 +215,43 @@ export const AuthService = {
     }
 
     return { session, expired: false };
+  },
+
+  // Catat waktu saat aplikasi masuk ke background
+  markBackgrounded: async () => {
+    await AsyncStorage.setItem(`@sec_${SECURE_KEYS.LAST_BACKGROUND_AT}`, String(Date.now()));
+  },
+
+  // Hapus catatan waktu background (saat login atau kembali aktif sebelum batas waktu)
+  clearBackgroundMark: async () => {
+    await AsyncStorage.removeItem(`@sec_${SECURE_KEYS.LAST_BACKGROUND_AT}`);
+  },
+
+  // Cek apakah aplikasi berada di background melebihi batas ideal POS (15 menit)
+  checkBackgroundTimeout: async () => {
+    const raw = await AsyncStorage.getItem(`@sec_${SECURE_KEYS.LAST_BACKGROUND_AT}`);
+    await AsyncStorage.removeItem(`@sec_${SECURE_KEYS.LAST_BACKGROUND_AT}`);
+    if (!raw) return false;
+
+    const bgTime = Number(raw);
+    if (!Number.isFinite(bgTime)) return false;
+
+    if (Date.now() - bgTime >= BACKGROUND_TIMEOUT_MS) {
+      await AuthService.logout();
+      return true;
+    }
+    return false;
+  },
+
+  // Hanguskan token sesi saat aplikasi ditutup penuh dan dibuka kembali (cold start)
+  expireSessionOnAppClose: async () => {
+    const existing = await SecureStorage.getItem(SECURE_KEYS.AUTH_SESSION, null);
+    await AsyncStorage.removeItem(`@sec_${SECURE_KEYS.LAST_BACKGROUND_AT}`);
+    if (existing) {
+      await AuthService.logout();
+      return true;
+    }
+    return false;
   },
 
   // Get remembered credentials (if any)

@@ -2,6 +2,7 @@
   "expo": {
     "name": "KasirKu",
     "slug": "kasirku",
+    "scheme": "kasirku",
     "version": "1.0.0",
     "description": "Aplikasi kasir POS mobile modern dengan manajemen menu, shift, presensi kamera & GPS, dan notifikasi pesanan.",
     "orientation": "default",
@@ -73,7 +74,8 @@
           "icon": "./assets/icon.jpg",
           "color": "#2563EB"
         }
-      ]
+      ],
+      "expo-router"
     ],
     "extra": {
       "eas": {

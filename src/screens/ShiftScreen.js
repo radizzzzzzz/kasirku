@@ -22,6 +22,7 @@ export default function ShiftScreen({
   activeEmployee,
   shiftHistory,
   onUpdateShiftHistory,
+  onNotifyShift,
   isOnline = true,
 }) {
   const [isEndShiftModalOpen, setIsEndShiftModalOpen] = useState(false);
@@ -98,6 +99,14 @@ export default function ShiftScreen({
     setActualCash('');
     setClosingNotes('');
 
+    if (typeof onNotifyShift === 'function') {
+      onNotifyShift({
+        title: 'Shift Kasir Selesai! ✅',
+        body: `${closedRecord.shiftName} ditutup oleh ${closedRecord.employeeName}. Total: ${closedRecord.transactionCount} order (Selisih: ${StorageService.formatIDR(cashDifference)}).`,
+        data: { screen: 'SHIFT', shiftId: closedRecord.id },
+      });
+    }
+
     showAlert(
       'Shift Ditutup',
       `Rekap shift berhasil disimpan!\nSelisih Kas: ${StorageService.formatIDR(cashDifference)}`
@@ -126,6 +135,14 @@ export default function ShiftScreen({
     await StorageService.setActiveShift(newShift);
     onUpdateActiveShift(newShift);
     setIsStartShiftModalOpen(false);
+
+    if (typeof onNotifyShift === 'function') {
+      onNotifyShift({
+        title: 'Shift Kasir Dimulai! 🕒',
+        body: `${newShift.shiftName} oleh ${newShift.employeeName} telah aktif dengan modal awal ${StorageService.formatIDR(openingNum)}.`,
+        data: { screen: 'SHIFT', shiftId: newShift.id },
+      });
+    }
 
     showAlert('Shift Dimulai', `${newShift.shiftName} telah aktif.`);
   };

@@ -73,20 +73,22 @@ export function KasirProvider({ children }) {
       await StorageService.init();
       await AuthService.init();
 
-      const [activeEmp, shift, store, prefs, sessionResult] = await Promise.all([
+      // Hanguskan token sesi sebelumnya ketika aplikasi ditutup penuh (terminated) dan dibuka ulang
+      const expiredOnClose = await AuthService.expireSessionOnAppClose();
+
+      const [activeEmp, shift, store, prefs] = await Promise.all([
         StorageService.getActiveEmployee(),
         StorageService.getActiveShift(),
         StorageService.getStoreInfo(),
         StorageService.getAppPreferences(),
-        AuthService.getValidSession(), // Validasi sesi 12 jam dari SecureStore
       ]);
 
       setActiveEmployeeState(activeEmp || null);
       setActiveShiftState(shift || null);
       setStoreInfoState(store || null);
       if (prefs) setAppPreferences(prefs);
-      setAuthSession(sessionResult?.session || null);
-      if (sessionResult?.expired) {
+      setAuthSession(null);
+      if (expiredOnClose) {
         setSessionExpiredNotice(true);
       }
     } catch (err) {
@@ -140,9 +142,10 @@ export function KasirProvider({ children }) {
         updatedAt: nowIso,
       });
 
-      if (nextAppState === 'background' || nextAppState === 'inactive') {
-        // Persist data operasional penting sebelum aplikasi masuk background / berpotensi terminated
+      if (nextAppState === 'background') {
+        // Catat waktu masuk background untuk batas idle POS (15 menit) & simpan state operasional
         try {
+          await AuthService.markBackgrounded();
           if (activeShiftRef.current) {
             await StorageService.setActiveShift(activeShiftRef.current);
           }
@@ -153,21 +156,35 @@ export function KasirProvider({ children }) {
             ...appPreferencesRef.current,
             lastActiveAt: nowIso,
           });
-          ApiEventLogs.add('LIFE', `AppState -> ${nextAppState}`, 'State operasional disimpan aman');
+          ApiEventLogs.add('LIFE', `AppState -> ${nextAppState}`, 'Timer background 15 menit dimulai');
         } catch (err) {
           console.warn('[AppState] Gagal menyimpan state saat background:', err);
         }
+      } else if (nextAppState === 'inactive') {
+        try {
+          if (activeShiftRef.current) {
+            await StorageService.setActiveShift(activeShiftRef.current);
+          }
+          if (activeEmployeeRef.current) {
+            await StorageService.setActiveEmployee(activeEmployeeRef.current);
+          }
+        } catch (err) {}
       } else if (
         nextAppState === 'active' &&
         (prevState === 'background' || prevState === 'inactive')
       ) {
-        // Aplikasi kembali aktif (Foreground): cek masa berlaku sesi 12 jam & sinkronkan ulang state
+        // Aplikasi kembali aktif (Foreground): cek timeout background (15 menit) & masa berlaku sesi 12 jam
         try {
-          const sessionResult = await AuthService.getValidSession();
-          if (sessionResult?.expired) {
+          const bgExpired = await AuthService.checkBackgroundTimeout();
+          const sessionResult = bgExpired ? { expired: true } : await AuthService.getValidSession();
+          if (bgExpired || sessionResult?.expired) {
             setAuthSession(null);
             setSessionExpiredNotice(true);
-            ApiEventLogs.add('LIFE', 'Session Expired', 'Sesi melebihi 12 jam -> auto logout');
+            ApiEventLogs.add(
+              'LIFE',
+              'Session Expired',
+              bgExpired ? 'Background > 15 menit -> auto logout' : 'Sesi melebihi 12 jam -> auto logout'
+            );
           }
 
           if (appPreferencesRef.current?.autoSyncOnResume) {
